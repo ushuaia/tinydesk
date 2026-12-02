@@ -571,11 +571,9 @@ class _HostWorkspaceViewState extends State<_HostWorkspaceView> {
   void initState() {
     super.initState();
     _session.connection.addListener(_onStateChanged);
-    // Do not retry on idle: restore()/openHost already kicked a connect and
-    // a duplicate attempt would generate a second pairing link.
-    if (_session.phase == ConnectionPhase.failed) {
-      unawaited(widget.manager.retry(_host.id));
-    }
+    // No automatic reconnect: opening a host that is not connected shows the
+    // error page with an explicit Retry button. restore()/openHost already
+    // kicked the normal connect on app start / host open.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _onStateChanged();
     });

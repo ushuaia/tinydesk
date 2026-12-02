@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../../core/app_language.dart';
 
-
 import '../../session/app_session_manager.dart';
 import '../../core/connection_state.dart';
 import '../../data/favorite_store.dart';
@@ -39,74 +38,22 @@ class DocumentOpener {
     }
     if (!context.mounted) return false;
     if (target == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(AppL10n.t.hostDeleted)),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(AppL10n.t.hostDeleted)));
       await FavoriteIndex().removeForHost(hostId);
       return false;
     }
     final host = target;
 
-    var key = '';
-    String? passphrase;
-    if (!host.isLocal) {
-      final pair = await keyStore.read(
-        host.id,
-        hasPassphrase: host.hasPassphrase,
-      );
-      if (!context.mounted) return false;
-      if (pair == null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(AppL10n.t.hostKeyMissing)),
-        );
-        return false;
-      }
-      key = pair.$1;
-      passphrase = pair.$2;
-    }
-
-    final needsConnect = manager.phaseOf(host.id) != ConnectionPhase.ready ||
+    final needsConnect =
+        manager.phaseOf(host.id) != ConnectionPhase.ready ||
         !manager.hasSession(host.id);
     if (needsConnect) {
-      if (!manager.hasSession(host.id)) {
-        final confirmed = await showDialog<bool>(
-          context: context,
-          builder: (context) => AlertDialog(
-            title: Text(AppL10n.t.connectAndOpenTitle),
-            content: Text(AppL10n.t.connectAndOpenBody(host.name)),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: Text(AppL10n.t.cancel),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(context, true),
-                child: Text(AppL10n.t.continueLabel),
-              ),
-            ],
-          ),
-        );
-        if (confirmed != true || !context.mounted) return false;
-      }
-
-      final navigator = Navigator.of(context);
-      showDialog<void>(
-        context: context,
-        barrierDismissible: false,
-        builder: (_) => const _ConnectingDialog(),
-      );
-      await Future<void>.delayed(Duration.zero);
-      try {
-        await manager.openHost(
-          host,
-          key,
-          passphrase: passphrase,
-          connect: false,
-        );
-        await manager.retry(host.id);
-      } finally {
-        navigator.pop();
-      }
+      // No automatic reconnect: opening a document never dials the host.
+      // Open the host's page and connect from there.
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(AppL10n.t.connectionNotReady)));
+      return false;
     }
 
     if (!context.mounted) return false;
@@ -117,17 +64,15 @@ class DocumentOpener {
     if (tunnel == null || session == null || !session.isReady) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(session?.snapshot.message ?? AppL10n.t.connectionNotReady),
+          content: Text(
+            session?.snapshot.message ?? AppL10n.t.connectionNotReady,
+          ),
         ),
       );
       return false;
     }
 
-    final file = RemoteFile(
-      name: doc.name,
-      path: doc.path,
-      isDirectory: false,
-    );
+    final file = RemoteFile(name: doc.name, path: doc.path, isDirectory: false);
     final controller = manager.fileBrowserOf(host.id);
     if (controller == null) return false;
     return openDocument(
@@ -136,27 +81,6 @@ class DocumentOpener {
       file: file,
       projectRoot: doc.projectRoot ?? '',
       controller: controller,
-    );
-  }
-}
-
-class _ConnectingDialog extends StatelessWidget {
-  const _ConnectingDialog();
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      content: Row(
-        children: [
-          SizedBox(
-            width: 24,
-            height: 24,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          ),
-          SizedBox(width: 16),
-          Text(AppL10n.t.connectingHost),
-        ],
-      ),
     );
   }
 }
