@@ -447,19 +447,23 @@ class _HostWorkspaceViewState extends State<_HostWorkspaceView> {
 })();
 ''';
 
-  /// Watches only for opencode's single-use pairing failure page. It does not
-  /// try to judge whether the app "rendered": a slow page must not be treated
-  /// as broken. `ok` is reported for diagnostics only.
+  /// Reports two things:
+  /// 1. the single-use pairing error page, and
+  /// 2. a mid-session session expiry: a `/api/...` 401 *after* the page has
+  ///    already seen a successful `/api` response. That distinction keeps
+  ///    startup/pairing 401s from being mistaken for an expired login.
   static const _pageHealthScript = r'''
     (function(){
       if (window.__tdHealthInstalled) return;
       window.__tdHealthInstalled = true;
+
       function post(state) {
         try {
           TinyDeskPage.postMessage(JSON.stringify({state: state, href: location.href}));
         } catch (e) {}
       }
-      function check() {
+
+      function checkPage() {
         try {
           var path = location.pathname || '';
           if (path.indexOf('/auth/connect') === 0) {
@@ -474,8 +478,61 @@ class _HostWorkspaceViewState extends State<_HostWorkspaceView> {
           }
         } catch (e) {}
       }
-      setTimeout(check, 1500);
-      setInterval(check, 5000);
+      setTimeout(checkPage, 1500);
+      setInterval(checkPage, 5000);
+
+      var sawApiOk = false;
+      var reportedExpired = false;
+      function isApi(url) {
+        return String(url || '').indexOf('/api/') !== -1;
+      }
+      function observe(url, status) {
+        if (reportedExpired || !isApi(url)) return;
+        if (status >= 200 && status < 300) {
+          sawApiOk = true;
+          return;
+        }
+        if (status === 401 && sawApiOk) {
+          reportedExpired = true;
+          post('unauthorized');
+        }
+      }
+
+      try {
+        if (window.fetch && !window.fetch.__tdWrapped) {
+          var origFetch = window.fetch;
+          var wrappedFetch = function(input, init) {
+            var url = typeof input === 'string'
+              ? input
+              : (input && input.url) || '';
+            return origFetch.call(this, input, init).then(function(res) {
+              try { observe(url, res && res.status); } catch (e) {}
+              return res;
+            });
+          };
+          wrappedFetch.__tdWrapped = true;
+          window.fetch = wrappedFetch;
+        }
+      } catch (e) {}
+
+      try {
+        var origOpen = XMLHttpRequest.prototype.open;
+        var origSend = XMLHttpRequest.prototype.send;
+        XMLHttpRequest.prototype.open = function(method, url) {
+          this.__tdUrl = url;
+          return origOpen.apply(this, arguments);
+        };
+        XMLHttpRequest.prototype.send = function() {
+          var xhr = this;
+          if (!xhr.__tdListen) {
+            xhr.__tdListen = true;
+            xhr.addEventListener('loadend', function() {
+              try { observe(xhr.__tdUrl, xhr.status); } catch (e) {}
+            });
+          }
+          return origSend.apply(this, arguments);
+        };
+      } catch (e) {}
     })();
   ''';
 
@@ -788,6 +845,12 @@ class _HostWorkspaceViewState extends State<_HostWorkspaceView> {
     if (state == 'ok') {
       _pageState = 'rendered';
       _webRetries = 0;
+      return;
+    }
+    if (state == 'unauthorized') {
+      _pageState = 'unauthorized';
+      _logEvent('health:unauthorized (session expired)');
+      unawaited(_webFailed('session expired'));
       return;
     }
     if (state != 'pairerror') return;
