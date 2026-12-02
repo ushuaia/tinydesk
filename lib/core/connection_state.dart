@@ -6,16 +6,11 @@ enum ConnectionPhase {
   probing,
   startingServer,
   ready,
-  reconnecting,
   failed,
 }
 
 class ConnectionSnapshot {
-  const ConnectionSnapshot({
-    required this.phase,
-    this.message,
-    this.latency,
-  });
+  const ConnectionSnapshot({required this.phase, this.message, this.latency});
 
   final ConnectionPhase phase;
   final String? message;

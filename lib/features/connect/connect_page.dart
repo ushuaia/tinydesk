@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../../core/app_language.dart';
 
-
 import '../../core/connection_state.dart';
 
 class ConnectView extends StatelessWidget {
@@ -19,7 +18,6 @@ class ConnectView extends StatelessWidget {
     ConnectionPhase.probing: AppL10n.t.detectingOpencode,
     ConnectionPhase.startingServer: AppL10n.t.startingOpencodeService,
     ConnectionPhase.ready: AppL10n.t.connected,
-    ConnectionPhase.reconnecting: AppL10n.t.reconnecting,
     ConnectionPhase.failed: AppL10n.t.connectionFailedTitle,
   };
 
@@ -52,7 +50,8 @@ class ConnectView extends StatelessWidget {
                 style: Theme.of(context).textTheme.bodyMedium,
               ),
             ],
-            if (snapshot.phase == ConnectionPhase.failed && onCancel != null) ...[
+            if (snapshot.phase == ConnectionPhase.failed &&
+                onCancel != null) ...[
               const SizedBox(height: 16),
               OutlinedButton(onPressed: onCancel, child: Text(AppL10n.t.back)),
             ],

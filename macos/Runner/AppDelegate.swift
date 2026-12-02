@@ -94,13 +94,6 @@ enum TinyDeskChannels {
             ],
             modifiedSince: Date.distantPast
           ) { result(true) }
-        case "resetWebData":
-          // Last-resort reset behind an explicit confirmation: drops cookies,
-          // localStorage and everything else the embedded web view stored.
-          WKWebsiteDataStore.default().removeData(
-            ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(),
-            modifiedSince: Date.distantPast
-          ) { result(true) }
         case "getSessionCookies":
           WKWebsiteDataStore.default().httpCookieStore.getAllCookies { cookies in
             let list: [[String: String]] = cookies.map {

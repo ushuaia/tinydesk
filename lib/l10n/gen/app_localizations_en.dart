@@ -1193,6 +1193,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get pageLoadFailed => 'The page failed to load — tap retry';
 
   @override
+  String get sshServerClosed =>
+      'The server closed the SSH connection — it may be rate-limiting this device. Please try again in a few minutes.';
+
+  @override
+  String get sshAuthAborted =>
+      'The server aborted authentication — it may be rate-limiting this device. Please try again in a few minutes.';
+
+  @override
+  String get sshKeyInvalid =>
+      'The private key could not be read. Please import it again.';
+
+  @override
   String get recovering => 'Recovering the page…';
 
   @override

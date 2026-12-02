@@ -2126,6 +2126,24 @@ abstract class AppLocalizations {
   /// **'The page failed to load — tap retry'**
   String get pageLoadFailed;
 
+  /// No description provided for @sshServerClosed.
+  ///
+  /// In en, this message translates to:
+  /// **'The server closed the SSH connection — it may be rate-limiting this device. Please try again in a few minutes.'**
+  String get sshServerClosed;
+
+  /// No description provided for @sshAuthAborted.
+  ///
+  /// In en, this message translates to:
+  /// **'The server aborted authentication — it may be rate-limiting this device. Please try again in a few minutes.'**
+  String get sshAuthAborted;
+
+  /// No description provided for @sshKeyInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'The private key could not be read. Please import it again.'**
+  String get sshKeyInvalid;
+
   /// No description provided for @recovering.
   ///
   /// In en, this message translates to:

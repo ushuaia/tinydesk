@@ -22,21 +22,6 @@ void main() {
     expect(find.text('Retry'), findsOneWidget);
   });
 
-  testWidgets('shows reconnect overlay', (tester) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        home: WorkspacePage(
-          title: 'dev box',
-          snapshot: const ConnectionSnapshot(
-            phase: ConnectionPhase.reconnecting,
-          ),
-        ),
-      ),
-    );
-
-    expect(find.text('Network lost, reconnecting…'), findsOneWidget);
-  });
-
   testWidgets('shows floating controls in ready phase', (tester) async {
     await tester.pumpWidget(
       MaterialApp(

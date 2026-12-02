@@ -9,7 +9,6 @@ import 'package:tinydesk/core/connection_state.dart';
 import 'package:tinydesk/data/host.dart';
 import 'package:tinydesk/data/remote_file.dart';
 import 'package:tinydesk/opencode/opencode_client.dart';
-import 'package:tinydesk/ssh/ssh_errors.dart';
 import 'package:tinydesk/ssh/tunnel_session.dart';
 
 class FakeSession implements TunnelSession {
@@ -53,7 +52,6 @@ class FakeSession implements TunnelSession {
   @override
   Future<Uint8List> readHead(String path, int length) async => Uint8List(0);
 
-  @override
   @override
   Future<String> runCommand(String command) async => '';
 
@@ -102,18 +100,6 @@ Host buildHost({bool autoStart = false}) => Host(
   autoStartServer: autoStart,
 );
 
-class _NoDelayBackoff extends Backoff {
-  @override
-  Duration next(int attempt) => Duration.zero;
-}
-
-class _FixedBackoff extends Backoff {
-  _FixedBackoff(this.delay);
-  final Duration delay;
-  @override
-  Duration next(int attempt) => delay;
-}
-
 Future<void> _waitUntil(bool Function() done) async {
   for (var i = 0; i < 500 && !done(); i++) {
     await Future<void>.delayed(const Duration(milliseconds: 1));
@@ -138,11 +124,10 @@ void main() {
       ConnectionPhase.probing,
       ConnectionPhase.ready,
     ]);
-    // Pairing and cookies are owned by the workspace's WebView flow.
     expect(controller.state.phase, ConnectionPhase.ready);
   });
 
-  test('offline without auto-start fails with readable message', () async {
+  test('offline without auto-start fails with a readable message', () async {
     final session = FakeSession(online: false);
     final controller = ConnectionController(
       opener: (host, key, passphrase, onUnknown, onChanged) async => session,
@@ -154,7 +139,7 @@ void main() {
     expect(controller.state.message, contains('not responding'));
   });
 
-  test('offline with auto-start retries probe once', () async {
+  test('offline with auto-start retries the probe once', () async {
     final session = FakeSession(online: false);
     final controller = ConnectionController(
       opener: (host, key, passphrase, onUnknown, onChanged) async => session,
@@ -166,7 +151,7 @@ void main() {
     expect(controller.state.phase, ConnectionPhase.failed);
   });
 
-  test('disconnect closes session and returns to idle', () async {
+  test('disconnect closes the session and returns to idle', () async {
     final session = FakeSession();
     final controller = ConnectionController(
       opener: (host, key, passphrase, onUnknown, onChanged) async => session,
@@ -198,90 +183,25 @@ void main() {
     await controller.disconnect();
   });
 
-  test('session drop triggers reconnect with backoff', () async {
-    final first = FakeSession();
-    final second = FakeSession();
+  test('a session drop fails without an automatic retry', () async {
+    final session = FakeSession();
     var opens = 0;
     final controller = ConnectionController(
-      backoff: _FixedBackoff(const Duration(milliseconds: 300)),
       opener: (host, key, passphrase, onUnknown, onChanged) async {
         opens++;
-        return opens == 1 ? first : second;
+        return session;
       },
     );
 
     await controller.connect(buildHost(), 'KEY');
     expect(controller.state.phase, ConnectionPhase.ready);
 
-    first.simulateDrop();
+    session.simulateDrop();
     await Future<void>.delayed(const Duration(milliseconds: 50));
-    expect(controller.state.phase, ConnectionPhase.reconnecting);
 
-    await Future<void>.delayed(const Duration(milliseconds: 1300));
-    expect(opens, 2);
-    expect(controller.state.phase, ConnectionPhase.ready);
-
-    await controller.disconnect();
-  });
-
-  test('a successful manual connect cancels a pending auth retry', () async {
-    var opens = 0;
-    final controller = ConnectionController(
-      authRetryDelay: const Duration(milliseconds: 100),
-      opener: (host, key, passphrase, onUnknown, onChanged) async {
-        opens++;
-        if (opens == 1) throw const SshAuthFailed('key rejected');
-        return FakeSession();
-      },
-    );
-
-    await controller.connect(buildHost(), 'KEY');
-    expect(controller.state.phase, ConnectionPhase.reconnecting);
-
-    // A newer connect must cancel the retry scheduled above.
-    await controller.connect(buildHost(), 'KEY');
-    expect(controller.state.phase, ConnectionPhase.ready);
-
-    await Future<void>.delayed(const Duration(milliseconds: 250));
-    expect(opens, 2);
-    expect(controller.state.phase, ConnectionPhase.ready);
-
-    await controller.disconnect();
-  });
-
-  test('a successful reconnect resets the retry budget', () async {
-    final failingOpens = {8};
-    var opens = 0;
-    FakeSession? current;
-    final controller = ConnectionController(
-      backoff: _NoDelayBackoff(),
-      opener: (host, key, passphrase, onUnknown, onChanged) async {
-        opens++;
-        if (failingOpens.contains(opens)) {
-          throw StateError('network blip');
-        }
-        return current = FakeSession();
-      },
-    );
-
-    await controller.connect(buildHost(), 'KEY');
-    for (var drop = 1; drop <= 7; drop++) {
-      final dropped = current!;
-      dropped.simulateDrop();
-      await _waitUntil(
-        () =>
-            !identical(current, dropped) &&
-            controller.state.phase == ConnectionPhase.ready,
-      );
-      expect(
-        controller.state.phase,
-        ConnectionPhase.ready,
-        reason: 'drop $drop',
-      );
-    }
-
-    expect(opens, 9);
-    expect(controller.state.phase, ConnectionPhase.ready);
+    expect(controller.state.phase, ConnectionPhase.failed);
+    expect(controller.state.message, isNotNull);
+    expect(opens, 1);
     await controller.disconnect();
   });
 
@@ -329,29 +249,28 @@ void main() {
     await controller.disconnect();
   });
 
-  test('a keep-alive that times out reconnects the tunnel', () async {
-    final first = _HangingKeepAliveSession();
-    final second = FakeSession();
-    var opens = 0;
-    final controller = ConnectionController(
-      backoff: _NoDelayBackoff(),
-      keepAliveInterval: const Duration(milliseconds: 5),
-      keepAliveTimeout: const Duration(milliseconds: 10),
-      opener: (host, key, passphrase, onUnknown, onChanged) async {
-        opens++;
-        return opens == 1 ? first : second;
-      },
-    );
+  test(
+    'a keep-alive timeout fails the connection without reconnecting',
+    () async {
+      final session = _HangingKeepAliveSession();
+      var opens = 0;
+      final controller = ConnectionController(
+        keepAliveInterval: const Duration(milliseconds: 5),
+        keepAliveTimeout: const Duration(milliseconds: 10),
+        opener: (host, key, passphrase, onUnknown, onChanged) async {
+          opens++;
+          return session;
+        },
+      );
 
-    await controller.connect(buildHost(), 'KEY');
-    await _waitUntil(
-      () => opens == 2 && controller.state.phase == ConnectionPhase.ready,
-    );
+      await controller.connect(buildHost(), 'KEY');
+      await _waitUntil(() => controller.state.phase == ConnectionPhase.failed);
 
-    expect(opens, 2);
-    expect(controller.state.phase, ConnectionPhase.ready);
-    await controller.disconnect();
-  });
+      expect(controller.state.phase, ConnectionPhase.failed);
+      expect(opens, 1);
+      await controller.disconnect();
+    },
+  );
 }
 
 class _HangingKeepAliveSession extends FakeSession {

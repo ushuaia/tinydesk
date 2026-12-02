@@ -1144,6 +1144,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get pageLoadFailed => '页面加载异常，请点击重试';
 
   @override
+  String get sshServerClosed => '服务器中断了 SSH 连接（可能触发了连接频率限制），请几分钟后重试';
+
+  @override
+  String get sshAuthAborted => '服务器中止了认证（可能触发了连接频率限制），请几分钟后重试';
+
+  @override
+  String get sshKeyInvalid => '私钥无法解析，请重新导入';
+
+  @override
   String get recovering => '正在自动恢复页面…';
 
   @override

@@ -130,11 +130,7 @@ class WorkspacePage extends StatelessWidget {
             ),
             Expanded(
               child: Stack(
-                children: [
-                  Positioned.fill(child: body ?? _body(context)),
-                  if (snapshot.phase == ConnectionPhase.reconnecting)
-                    const Positioned.fill(child: _ReconnectOverlay()),
-                ],
+                children: [Positioned.fill(child: body ?? _body(context))],
               ),
             ),
           ],
@@ -156,10 +152,7 @@ class WorkspacePage extends StatelessWidget {
       }
       return Align(
         alignment: Alignment.centerLeft,
-        child: _NewTabChip(
-          active: newTabActive,
-          onOpen: onAddHost,
-        ),
+        child: _NewTabChip(active: newTabActive, onOpen: onAddHost),
       );
     }
     // Chrome-style flat tab strip: tabs separated by thin dividers and the
@@ -174,9 +167,7 @@ class WorkspacePage extends StatelessWidget {
       child: Row(
         children: [
           for (var index = 0; index < tabs.length; index++) ...[
-            if (index > 0 &&
-                !sessionActive(index - 1) &&
-                !sessionActive(index))
+            if (index > 0 && !sessionActive(index - 1) && !sessionActive(index))
               const _TabDivider(),
             _SessionChip(
               tab: tabs[index],
@@ -199,13 +190,13 @@ class WorkspacePage extends StatelessWidget {
 
   Widget _body(BuildContext context) {
     if (snapshot.phase == ConnectionPhase.failed) {
-      return _ErrorView(message: snapshot.message ?? AppL10n.t.connectionFailedTitle, onRetry: onRetry);
+      return _ErrorView(
+        message: snapshot.message ?? AppL10n.t.connectionFailedTitle,
+        onRetry: onRetry,
+      );
     }
     if (controller != null) {
       return WebViewWidget(controller: controller!);
-    }
-    if (snapshot.phase == ConnectionPhase.reconnecting) {
-      return const SizedBox.shrink();
     }
     return ConnectView(snapshot: snapshot);
   }
@@ -295,13 +286,11 @@ class _SessionChip extends StatelessWidget {
     return switch (tab.phase) {
       ConnectionPhase.ready => const Color(0xFF4CD964),
       ConnectionPhase.failed => const Color(0xFFFF453A),
-      ConnectionPhase.reconnecting ||
       ConnectionPhase.sshConnecting ||
       ConnectionPhase.authenticating ||
       ConnectionPhase.tunneling ||
       ConnectionPhase.probing ||
-      ConnectionPhase.startingServer =>
-        const Color(0xFFFFB020),
+      ConnectionPhase.startingServer => const Color(0xFFFFB020),
       ConnectionPhase.idle => const Color(0xFF8E8E93),
     };
   }
@@ -410,11 +399,7 @@ class _NewTabChip extends StatelessWidget {
           child: SizedBox(
             width: 34,
             height: 34,
-            child: Icon(
-              Icons.add,
-              size: 18,
-              color: scheme.onSurfaceVariant,
-            ),
+            child: Icon(Icons.add, size: 18, color: scheme.onSurfaceVariant),
           ),
         ),
       );
@@ -496,34 +481,6 @@ class _ErrorView extends StatelessWidget {
             const SizedBox(height: 24),
             FilledButton(onPressed: onRetry, child: Text(AppL10n.t.retry)),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ReconnectOverlay extends StatelessWidget {
-  const _ReconnectOverlay();
-
-  @override
-  Widget build(BuildContext context) {
-    return ColoredBox(
-      color: Colors.black54,
-      child: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const CircularProgressIndicator(),
-              const SizedBox(height: 16),
-              Text(
-                AppL10n.t.networkReconnecting,
-                style: Theme.of(context).textTheme.titleMedium
-                    ?.copyWith(color: Colors.white),
-              ),
-            ],
-          ),
         ),
       ),
     );

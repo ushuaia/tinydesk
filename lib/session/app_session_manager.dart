@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import '../core/app_language.dart';
 
 import 'package:flutter/widgets.dart';
@@ -25,8 +26,8 @@ class AppSessionManager extends ChangeNotifier with WidgetsBindingObserver {
     ConnectionController Function()? connectionFactory,
     this.backgroundTasks = true,
     OpenSessionsStore? openSessionsStore,
-  })  : _connectionFactory = connectionFactory ?? ConnectionController.new,
-        _store = openSessionsStore ?? OpenSessionsStore() {
+  }) : _connectionFactory = connectionFactory ?? ConnectionController.new,
+       _store = openSessionsStore ?? OpenSessionsStore() {
     WidgetsBinding.instance.addObserver(this);
   }
 
@@ -54,9 +55,9 @@ class AppSessionManager extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Open sessions in the order they were opened.
   List<HostSession> get sessions => [
-        for (final id in _order)
-          if (_sessions[id] != null) _sessions[id]!,
-      ];
+    for (final id in _order)
+      if (_sessions[id] != null) _sessions[id]!,
+  ];
 
   HostSession? get activeSession =>
       _activeHostId == null ? null : _sessions[_activeHostId];
@@ -211,11 +212,7 @@ class AppSessionManager extends ChangeNotifier with WidgetsBindingObserver {
       final phase = session.connection.state.phase;
       if (phase == ConnectionPhase.idle || phase == ConnectionPhase.failed) {
         unawaited(
-          session.connection.connect(
-            host,
-            privateKey,
-            passphrase: passphrase,
-          ),
+          session.connection.connect(host, privateKey, passphrase: passphrase),
         );
       }
     }
@@ -352,15 +349,18 @@ class AppSessionManager extends ChangeNotifier with WidgetsBindingObserver {
       var key = '';
       String? passphrase;
       if (!host.isLocal) {
-        final pair = await keyStore.read(
-          id,
-          hasPassphrase: host.hasPassphrase,
-        );
+        final pair = await keyStore.read(id, hasPassphrase: host.hasPassphrase);
         if (pair == null) continue;
         key = pair.$1;
         passphrase = pair.$2;
       }
-      await openHost(host, key, passphrase: passphrase, connect: false, persist: false);
+      await openHost(
+        host,
+        key,
+        passphrase: passphrase,
+        connect: false,
+        persist: false,
+      );
     }
     if (saved.activeHostId != null &&
         _sessions.containsKey(saved.activeHostId)) {
@@ -464,15 +464,12 @@ class AppSessionManager extends ChangeNotifier with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (_disposed ||
-        state != AppLifecycleState.resumed ||
-        _sessions.isEmpty) {
+    if (_disposed || state != AppLifecycleState.resumed || _sessions.isEmpty) {
       return;
     }
     unawaited(_resumeBackgroundTask());
     for (final session in sessions) {
-      if (session.connection.state.phase == ConnectionPhase.failed ||
-          session.connection.state.phase == ConnectionPhase.reconnecting) {
+      if (session.connection.state.phase == ConnectionPhase.failed) {
         unawaited(retry(session.host.id));
       }
     }

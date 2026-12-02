@@ -27,7 +27,6 @@ import '../hosts/host_list_screen.dart';
 import 'opencode_upgrade_dialog.dart';
 import 'session_cycle.dart';
 import 'workspace_page.dart';
-import 'workspace_recovery.dart';
 
 /// Multi-host workspace container.
 ///
@@ -353,14 +352,9 @@ class _HostWorkspaceViewState extends State<_HostWorkspaceView> {
   String? _failure;
   bool _entered = false;
 
-  /// Manual retry escalation (reload -> clear cache -> rebuild). There is no
-  /// timeout-based watchdog: a slow-but-healthy page must never be reloaded
-  /// behind the user's back.
-  final WorkspaceRecovery _recovery = WorkspaceRecovery();
-  bool _recovering = false;
   String _pageState = 'unknown';
-  int _pairAttempts = 0;
-  bool _pairRetrying = false;
+  int _webRetries = 0;
+  bool _webRetrying = false;
   final List<String> _events = [];
 
   /// 避免进入会话时自动弹出输入法。
@@ -648,7 +642,7 @@ class _HostWorkspaceViewState extends State<_HostWorkspaceView> {
             );
             // -999 is a cancelled navigation (we redirected it ourselves).
             if (error.isForMainFrame == true && error.errorCode != -999) {
-              unawaited(_handleUnhealthy());
+              unawaited(_webFailed('page load failed'));
             }
           },
           onPageFinished: (_) {
@@ -675,10 +669,7 @@ class _HostWorkspaceViewState extends State<_HostWorkspaceView> {
     setState(() {
       _auth = _WorkspaceAuth.checking;
       _failure = null;
-      if (!isRetry) {
-        _recovery.reset();
-        _pairAttempts = 0;
-      }
+      if (!isRetry) _webRetries = 0;
     });
 
     final origin = 'http://127.0.0.1:${_host.localPort}';
@@ -734,9 +725,8 @@ class _HostWorkspaceViewState extends State<_HostWorkspaceView> {
         ? null
         : await _resolveTarget(origin, _target!);
     _target = target;
-    _pairAttempts = 0;
+    _webRetries = 0;
     _pageState = 'rendered';
-    _recovery.reset();
     if (target != null && url != target) {
       await _webView?.loadRequest(Uri.parse(target));
     }
@@ -777,9 +767,9 @@ class _HostWorkspaceViewState extends State<_HostWorkspaceView> {
     }
   }
 
-  /// Only pairing failures are acted on automatically. Everything else is
-  /// left to the user: a slow or blank-looking page must never be reloaded
-  /// behind their back.
+  /// A web-page failure (bad load, or an already-used pairing link) is
+  /// handled with one action: run the entry flow again once. The entry flow
+  /// re-checks the front-end build, the session cookie and pairs if needed.
   void _onPageHealth(String raw) {
     if (raw.isEmpty) return;
     var state = raw;
@@ -791,96 +781,45 @@ class _HostWorkspaceViewState extends State<_HostWorkspaceView> {
     } catch (_) {}
     if (state == 'ok') {
       _pageState = 'rendered';
-      _recovery.reset();
+      _webRetries = 0;
       return;
     }
     if (state != 'pairerror') return;
     _pageState = 'pairerror';
     _logEvent('health:pairerror');
-    unawaited(_retryPairing());
+    unawaited(_webFailed('pair link rejected'));
   }
 
-  /// A pairing link is single-use. If the server rejects it (tunnel reset,
-  /// service restart, or a second load), mint a fresh one instead of showing
-  /// a dead end, but never loop forever.
-  Future<void> _retryPairing() async {
-    if (_pairRetrying) return;
-    if (_pairAttempts >= 3) {
-      _fail(AppL10n.t.pairingLinkExpired);
+  /// Exactly one automatic re-run of the entry flow. A single-use pairing
+  /// link or a stale page both resolve by doing this again; a second failure
+  /// stops and shows the error page.
+  Future<void> _webFailed(String reason) async {
+    if (!mounted || _webRetrying) return;
+    if (_webRetries >= 1) {
+      _fail(AppL10n.t.pageLoadFailed);
       return;
     }
-    _pairRetrying = true;
-    _pairAttempts += 1;
-    _logEvent('pair link rejected, re-pairing ($_pairAttempts)');
+    _webRetrying = true;
+    _webRetries += 1;
+    _logEvent('web failure ($reason), re-opening host');
     try {
-      await Future<void>.delayed(const Duration(milliseconds: 600));
+      await Future<void>.delayed(const Duration(milliseconds: 400));
       if (!mounted) return;
       await _enterWorkspace(isRetry: true);
     } finally {
-      _pairRetrying = false;
+      _webRetrying = false;
     }
   }
 
-  /// One automatic step when the page fails to load: clear the cached front
-  /// end and rebuild the web view. A second failure asks the user
-  /// (diagnostics / reconnect) instead of looping.
-  Future<void> _handleUnhealthy() async {
-    if (!mounted || _recovering) return;
-    _recovering = true;
-    try {
-      final origin = 'http://127.0.0.1:${_host.localPort}';
-      final decision = _recovery.onUnhealthy(now: DateTime.now());
-      _logEvent(
-        'recover:${decision.action.name}'
-        '${decision.reason == null ? '' : ' (${decision.reason})'}',
-      );
-      switch (decision.action) {
-        case RecoveryAction.none:
-          break;
-        case RecoveryAction.recover:
-          await _applyRecover(origin);
-          break;
-        case RecoveryAction.needsUser:
-          _fail(AppL10n.t.recoveryExhausted);
-          break;
-      }
-    } finally {
-      _recovering = false;
-    }
-  }
-
-  /// The single automatic step: clear the cached front end and rebuild the
-  /// web view, then reload the saved page.
-  Future<void> _applyRecover(String origin) async {
-    await const WebData().clearWebCache();
-    _webView = _createWebView();
-    _auth = _WorkspaceAuth.checking;
-    _failure = null;
-    if (mounted) setState(() {});
-    await _loadTarget(origin);
-  }
-
-  Future<void> _loadTarget(String origin) async {
-    final target = _target;
-    final url = (target != null && target.startsWith(origin))
-        ? target
-        : '$origin/';
-    await _webView?.loadRequest(Uri.parse(url));
+  /// Re-run the entry flow from the error page.
+  Future<void> _reopenHost() async {
+    _webRetries = 0;
+    await _enterWorkspace();
   }
 
   Future<({bool healthy, String? build})> _probeService(String origin) async {
     final build = await _fetchFrontendBuild(origin);
     return (healthy: build != null, build: build);
-  }
-
-  /// The manual tier's reconnect: wipe every bit of web data (cookies,
-  /// localStorage, service workers) and start the host over, which re-pairs.
-  Future<void> _reconnectWithReset() async {
-    await const WebData().resetWebData();
-    _recovery.reset();
-    _pairAttempts = 0;
-    if (!mounted) return;
-    await _enterWorkspace();
   }
 
   void _logEvent(String event) {
@@ -907,8 +846,6 @@ class _HostWorkspaceViewState extends State<_HostWorkspaceView> {
       '${AppL10n.t.diagBuild}: server=${probe.build ?? '?'} '
           'stored=${stored ?? '?'}',
       '${AppL10n.t.diagState}: $_pageState, auth=${_auth.name}',
-      '${AppL10n.t.diagRecovery}: level=${_recovery.level} '
-          'exhausted=${_recovery.exhausted}',
       '',
       AppL10n.t.diagEvents,
       ...(_events.isEmpty ? const <String>['-'] : _events),
@@ -1123,14 +1060,14 @@ class _HostWorkspaceViewState extends State<_HostWorkspaceView> {
     if (snapshot.phase == ConnectionPhase.failed) {
       return _ErrorBody(
         message: snapshot.message ?? AppL10n.t.connectionFailedTitle,
-        onReconnect: () => unawaited(widget.manager.retry(_host.id)),
+        onRetry: () => unawaited(widget.manager.retry(_host.id)),
         onDiagnostics: () => unawaited(_showDiagnostics()),
       );
     }
     if (_auth == _WorkspaceAuth.failed) {
       return _ErrorBody(
         message: _failure ?? AppL10n.t.pageLoadFailed,
-        onReconnect: () => unawaited(_reconnectWithReset()),
+        onRetry: () => unawaited(_reopenHost()),
         onDiagnostics: () => unawaited(_showDiagnostics()),
       );
     }
@@ -1149,22 +1086,15 @@ class _HostWorkspaceViewState extends State<_HostWorkspaceView> {
         ],
       );
     }
-    if (snapshot.phase == ConnectionPhase.reconnecting) {
-      return const SizedBox.shrink();
-    }
     return ConnectView(snapshot: snapshot);
   }
 }
 
 class _ErrorBody extends StatelessWidget {
-  const _ErrorBody({
-    required this.message,
-    this.onReconnect,
-    this.onDiagnostics,
-  });
+  const _ErrorBody({required this.message, this.onRetry, this.onDiagnostics});
 
   final String message;
-  final VoidCallback? onReconnect;
+  final VoidCallback? onRetry;
   final VoidCallback? onDiagnostics;
 
   @override
@@ -1190,10 +1120,7 @@ class _ErrorBody extends StatelessWidget {
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                FilledButton(
-                  onPressed: onReconnect,
-                  child: Text(AppL10n.t.reconnect),
-                ),
+                FilledButton(onPressed: onRetry, child: Text(AppL10n.t.retry)),
                 const SizedBox(width: 8),
                 TextButton(
                   onPressed: onDiagnostics,
