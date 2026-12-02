@@ -25,6 +25,7 @@ void main() {
   test('a rejected key fails without retrying', () async {
     var opens = 0;
     final controller = ConnectionController(
+      retryCooldown: Duration.zero,
       opener: (host, key, pass, onUnknown, onChanged) async {
         opens++;
         throw const SshAuthFailed('key rejected');
@@ -40,6 +41,7 @@ void main() {
   test('a transient network failure also fails without retrying', () async {
     var opens = 0;
     final controller = ConnectionController(
+      retryCooldown: Duration.zero,
       opener: (host, key, pass, onUnknown, onChanged) async {
         opens++;
         throw const NetworkUnreachable('offline');
@@ -52,9 +54,24 @@ void main() {
     controller.dispose();
   });
 
+  test('a failed attempt blocks rapid retries during the cooldown', () async {
+    var opens = 0;
+    final controller = ConnectionController(
+      opener: (host, key, pass, onUnknown, onChanged) async {
+        opens++;
+        throw const SshAuthFailed('key rejected');
+      },
+    );
+    await controller.connect(_sshHost(), 'key');
+    await controller.connect(_sshHost(), 'key');
+    expect(opens, 1);
+    controller.dispose();
+  });
+
   test('a server-closed connection fails without retrying', () async {
     var opens = 0;
     final controller = ConnectionController(
+      retryCooldown: Duration.zero,
       opener: (host, key, pass, onUnknown, onChanged) async {
         opens++;
         throw const SshServerClosed('server closed the connection');

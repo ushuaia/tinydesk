@@ -110,6 +110,7 @@ void main() {
   test('connect walks phases and lands on ready', () async {
     final session = FakeSession();
     final controller = ConnectionController(
+      retryCooldown: Duration.zero,
       opener: (host, key, passphrase, onUnknown, onChanged) async => session,
     );
 
@@ -130,6 +131,7 @@ void main() {
   test('offline without auto-start fails with a readable message', () async {
     final session = FakeSession(online: false);
     final controller = ConnectionController(
+      retryCooldown: Duration.zero,
       opener: (host, key, passphrase, onUnknown, onChanged) async => session,
     );
 
@@ -142,6 +144,7 @@ void main() {
   test('offline with auto-start retries the probe once', () async {
     final session = FakeSession(online: false);
     final controller = ConnectionController(
+      retryCooldown: Duration.zero,
       opener: (host, key, passphrase, onUnknown, onChanged) async => session,
     );
 
@@ -154,6 +157,7 @@ void main() {
   test('disconnect closes the session and returns to idle', () async {
     final session = FakeSession();
     final controller = ConnectionController(
+      retryCooldown: Duration.zero,
       opener: (host, key, passphrase, onUnknown, onChanged) async => session,
     );
 
@@ -169,6 +173,7 @@ void main() {
     final second = FakeSession();
     var opens = 0;
     final controller = ConnectionController(
+      retryCooldown: Duration.zero,
       opener: (host, key, passphrase, onUnknown, onChanged) async {
         opens++;
         return opens == 1 ? first : second;
@@ -187,6 +192,7 @@ void main() {
     final session = FakeSession();
     var opens = 0;
     final controller = ConnectionController(
+      retryCooldown: Duration.zero,
       opener: (host, key, passphrase, onUnknown, onChanged) async {
         opens++;
         return session;
@@ -213,6 +219,7 @@ void main() {
       final ready = FakeSession();
       var opens = 0;
       final controller = ConnectionController(
+        retryCooldown: Duration.zero,
         connectTimeout: const Duration(milliseconds: 20),
         opener: (host, key, passphrase, onUnknown, onChanged) {
           opens++;
@@ -237,6 +244,7 @@ void main() {
   test('a keep-alive that never returns is not stacked', () async {
     final session = _HangingKeepAliveSession();
     final controller = ConnectionController(
+      retryCooldown: Duration.zero,
       keepAliveInterval: const Duration(milliseconds: 5),
       keepAliveTimeout: const Duration(seconds: 30),
       opener: (host, key, passphrase, onUnknown, onChanged) async => session,
@@ -255,6 +263,7 @@ void main() {
       final session = _HangingKeepAliveSession();
       var opens = 0;
       final controller = ConnectionController(
+        retryCooldown: Duration.zero,
         keepAliveInterval: const Duration(milliseconds: 5),
         keepAliveTimeout: const Duration(milliseconds: 10),
         opener: (host, key, passphrase, onUnknown, onChanged) async {

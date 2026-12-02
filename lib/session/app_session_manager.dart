@@ -467,12 +467,10 @@ class AppSessionManager extends ChangeNotifier with WidgetsBindingObserver {
     if (_disposed || state != AppLifecycleState.resumed || _sessions.isEmpty) {
       return;
     }
+    // Only keep the background task fresh. Do NOT retry failed sessions here:
+    // every window focus change fires this, which turned simple window
+    // switching into a burst of SSH auth attempts.
     unawaited(_resumeBackgroundTask());
-    for (final session in sessions) {
-      if (session.connection.state.phase == ConnectionPhase.failed) {
-        unawaited(retry(session.host.id));
-      }
-    }
   }
 
   @override

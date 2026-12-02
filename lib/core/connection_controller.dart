@@ -22,12 +22,18 @@ class ConnectionController extends ValueNotifier<ConnectionSnapshot> {
     this.connectTimeout = const Duration(seconds: 90),
     this.keepAliveInterval = const Duration(seconds: 30),
     this.keepAliveTimeout = const Duration(seconds: 20),
+    this.retryCooldown = const Duration(seconds: 5),
   }) : _opener = opener ?? openSshTunnel,
        super(const ConnectionSnapshot(phase: ConnectionPhase.idle));
 
   final Duration connectTimeout;
   final Duration keepAliveInterval;
   final Duration keepAliveTimeout;
+
+  /// Minimum gap between a failed attempt and the next one. A window focus
+  /// change or a double tap must never become a burst of auth attempts — the
+  /// server treats those as abuse and starts aborting.
+  final Duration retryCooldown;
 
   final TunnelOpener _opener;
   bool _keepAliveBusy = false;
@@ -37,6 +43,7 @@ class ConnectionController extends ValueNotifier<ConnectionSnapshot> {
   bool _manualDisconnect = false;
   bool _connecting = false;
   bool _disposed = false;
+  DateTime? _lastFailureAt;
 
   ConnectionSnapshot get state => value;
 
@@ -62,7 +69,14 @@ class ConnectionController extends ValueNotifier<ConnectionSnapshot> {
     HostKeyChangedHandler? onHostKeyChanged,
   }) async {
     if (_connecting) return;
+    final now = DateTime.now();
+    if (_lastFailureAt != null &&
+        now.difference(_lastFailureAt!) < retryCooldown) {
+      debugPrint('connect skipped (cooldown, ${host.name})');
+      return;
+    }
     _connecting = true;
+    debugPrint('connect start (${host.name})');
     _manualDisconnect = false;
 
     await _closeSession();
@@ -105,6 +119,7 @@ class ConnectionController extends ValueNotifier<ConnectionSnapshot> {
       }
       debugPrint('connect: probe ok for ${host.name}');
 
+      _lastFailureAt = null;
       state = state.copyWith(phase: ConnectionPhase.ready);
       _startKeepAlive();
     } on SshError catch (error) {
@@ -125,6 +140,7 @@ class ConnectionController extends ValueNotifier<ConnectionSnapshot> {
 
   void _fail(String message) {
     if (_manualDisconnect) return;
+    _lastFailureAt = DateTime.now();
     unawaited(_closeSession());
     state = ConnectionSnapshot(phase: ConnectionPhase.failed, message: message);
   }
@@ -137,6 +153,7 @@ class ConnectionController extends ValueNotifier<ConnectionSnapshot> {
     _keepAliveTimer?.cancel();
     _keepAliveTimer = null;
     await session.close();
+    _lastFailureAt = DateTime.now();
     state = ConnectionSnapshot(
       phase: ConnectionPhase.failed,
       message: AppL10n.t.connectionLost,
@@ -196,6 +213,7 @@ class ConnectionController extends ValueNotifier<ConnectionSnapshot> {
 
   Future<void> disconnect() async {
     _manualDisconnect = true;
+    _lastFailureAt = null;
     await _closeSession();
     state = const ConnectionSnapshot(phase: ConnectionPhase.idle);
   }
