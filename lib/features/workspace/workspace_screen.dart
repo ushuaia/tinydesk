@@ -269,6 +269,12 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         }
         unawaited(_openTerminal(active));
       },
+      onReload: active == null
+          ? null
+          : () => unawaited(
+              _keyFor(active.host.id).currentState?.reloadHost() ??
+                  Future<void>.value(),
+            ),
       onRetry: active == null
           ? null
           : () => unawaited(manager.retry(active.host.id)),
@@ -801,20 +807,29 @@ class _HostWorkspaceViewState extends State<_HostWorkspaceView> {
     }
     _webRetrying = true;
     _webRetries += 1;
-    _logEvent('web failure ($reason), re-opening host');
+    _logEvent('web failure ($reason), reloading host');
     try {
       await Future<void>.delayed(const Duration(milliseconds: 400));
       if (!mounted) return;
-      await _enterWorkspace(isRetry: true);
+      await _reloadHost(isRetry: true);
     } finally {
       _webRetrying = false;
     }
   }
 
-  /// Re-run the entry flow from the error page.
-  Future<void> _reopenHost() async {
+  /// Clear the web cache and run the entry flow again. Used by the single
+  /// automatic retry and by the toolbar's refresh button. Cookies and
+  /// localStorage are preserved, so the login survives.
+  Future<void> _reloadHost({bool isRetry = false}) async {
+    await const WebData().clearWebCache();
+    if (!mounted) return;
+    await _enterWorkspace(isRetry: isRetry);
+  }
+
+  /// Manual refresh (toolbar and the error page's retry button).
+  Future<void> reloadHost() async {
     _webRetries = 0;
-    await _enterWorkspace();
+    await _reloadHost();
   }
 
   Future<({bool healthy, String? build})> _probeService(String origin) async {
@@ -1067,7 +1082,7 @@ class _HostWorkspaceViewState extends State<_HostWorkspaceView> {
     if (_auth == _WorkspaceAuth.failed) {
       return _ErrorBody(
         message: _failure ?? AppL10n.t.pageLoadFailed,
-        onRetry: () => unawaited(_reopenHost()),
+        onRetry: () => unawaited(reloadHost()),
         onDiagnostics: () => unawaited(_showDiagnostics()),
       );
     }

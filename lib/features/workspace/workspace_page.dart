@@ -26,6 +26,7 @@ class WorkspacePage extends StatelessWidget {
     this.title = '',
     required this.snapshot,
     this.onRetry,
+    this.onReload,
     this.onBack,
     this.onFiles,
     this.onDocuments,
@@ -44,6 +45,7 @@ class WorkspacePage extends StatelessWidget {
   final String title;
   final ConnectionSnapshot snapshot;
   final VoidCallback? onRetry;
+  final VoidCallback? onReload;
   final VoidCallback? onBack;
   final VoidCallback? onFiles;
   final VoidCallback? onDocuments;
@@ -97,6 +99,12 @@ class WorkspacePage extends StatelessWidget {
                       children: [
                         Expanded(child: _header(context)),
                         if (showSessionActions) ...[
+                          const SizedBox(width: 4),
+                          _FloatingButton(
+                            icon: Icons.refresh,
+                            tooltip: AppL10n.t.refresh,
+                            onPressed: onReload,
+                          ),
                           const SizedBox(width: 4),
                           _FloatingButton(
                             icon: Icons.folder_open,
