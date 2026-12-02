@@ -1193,6 +1193,66 @@ class AppLocalizationsEn extends AppLocalizations {
   String get pageLoadFailed => 'The page failed to load — tap retry';
 
   @override
+  String get recovering => 'Recovering the page…';
+
+  @override
+  String get recoveryExhausted =>
+      'Clearing the cache and rebuilding did not bring the page back. Reconnect, or check diagnostics.';
+
+  @override
+  String get diagnostics => 'Diagnostics';
+
+  @override
+  String get copyDiagnostics => 'Copy diagnostics';
+
+  @override
+  String get openInBrowser => 'Open in system browser';
+
+  @override
+  String get relogin => 'Sign in again';
+
+  @override
+  String get reloginTitle => 'Sign in again?';
+
+  @override
+  String get reloginBody =>
+      'Clears the saved session cookie and starts a new opencode login. Open tabs and projects are kept.';
+
+  @override
+  String get resetWebData => 'Reset web data';
+
+  @override
+  String get resetWebDataTitle => 'Reset web data?';
+
+  @override
+  String get resetWebDataBody =>
+      'Clears the web cache, sign-in state and local tabs/projects. You will need to sign in again. Server-side sessions are not affected.';
+
+  @override
+  String get diagTitle => 'Connection diagnostics';
+
+  @override
+  String get diagHost => 'Host';
+
+  @override
+  String get diagOrigin => 'Origin';
+
+  @override
+  String get diagVersion => 'opencode version';
+
+  @override
+  String get diagBuild => 'Front-end build';
+
+  @override
+  String get diagState => 'Page state';
+
+  @override
+  String get diagRecovery => 'Recovery level';
+
+  @override
+  String get diagEvents => 'Recent events';
+
+  @override
   String get pairingLinkExpired => 'The sign-in link expired — tap retry';
 
   @override

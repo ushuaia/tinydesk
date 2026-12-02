@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'package:webview_flutter/webview_flutter.dart';
 
@@ -23,7 +25,9 @@ import '../documents/document_opener.dart';
 import '../documents/favorites_page.dart';
 import '../hosts/host_list_screen.dart';
 import 'opencode_upgrade_dialog.dart';
+import 'session_cycle.dart';
 import 'workspace_page.dart';
+import 'workspace_recovery.dart';
 
 /// Multi-host workspace container.
 ///
@@ -131,8 +135,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     // The floating file browser sits above everything: back minimizes it
     // before the web view or the host list react.
     if (widget.session.handleFileBrowserBack()) return;
-    final handled =
-        await _keyFor(hostId).currentState?.handleBack() ?? false;
+    final handled = await _keyFor(hostId).currentState?.handleBack() ?? false;
     // The workspace is the app root: leaving it means showing the embedded
     // host list (the session launcher), not popping a route.
     if (!handled && mounted) setState(() => _showHosts = true);
@@ -142,9 +145,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     final session = widget.session.activeSession;
     final tunnel = session?.connection.session;
     if (session == null || tunnel == null || !session.isReady) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(AppL10n.t.connectionNotReady)),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(AppL10n.t.connectionNotReady)));
       return;
     }
     await showDialog<void>(
@@ -155,9 +157,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
 
   Future<void> _openTerminal(HostSession session) async {
     if (!session.isReady) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(AppL10n.t.connectionNotReady)),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(AppL10n.t.connectionNotReady)));
       return;
     }
     await widget.session.showTerminal();
@@ -182,10 +183,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
           load: index.load,
           sync: sync.syncAll,
           onOpen: (doc) => opener.open(context, doc),
-          onRemove: (doc) => index.remove(
-            hostId: doc.hostId ?? '',
-            path: doc.path,
-          ),
+          onRemove: (doc) =>
+              index.remove(hostId: doc.hostId ?? '', path: doc.path),
           onClear: index.clearAll,
           subtitleFor: (doc) =>
               '${hostNames[doc.hostId] ?? AppL10n.t.unknownHost} · ${doc.path}',
@@ -219,12 +218,13 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     final activeIndex = active == null
         ? 0
         : sessions
-            .indexWhere((session) => session.host.id == active.host.id)
-            .clamp(0, sessions.length - 1);
+              .indexWhere((session) => session.host.id == active.host.id)
+              .clamp(0, sessions.length - 1);
     final panelOpen = _showHosts || empty;
     return WorkspacePage(
       snapshot:
-          active?.snapshot ?? const ConnectionSnapshot(phase: ConnectionPhase.idle),
+          active?.snapshot ??
+          const ConnectionSnapshot(phase: ConnectionPhase.idle),
       tabs: [
         for (final session in sessions)
           WorkspaceTab(
@@ -233,8 +233,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
             phase: session.phase,
           ),
       ],
-      activeHostId:
-          panelOpen ? WorkspacePage.newTabHostId : active?.host.id,
+      activeHostId: panelOpen ? WorkspacePage.newTabHostId : active?.host.id,
       // The tool buttons belong to a session; the new-tab page hides them.
       showSessionActions: !panelOpen,
       onSelectTab: (hostId) {
@@ -247,13 +246,13 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         setState(() => _showHosts = true);
       },
       // System back (mobile gesture) keeps the tiered behaviour.
-      onBack:
-          active == null ? null : () => unawaited(_handleBack(active.host.id)),
+      onBack: active == null
+          ? null
+          : () => unawaited(_handleBack(active.host.id)),
       onFiles: () {
         if (active == null) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(AppL10n.t.noOpenSessions)),
-          );
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(AppL10n.t.noOpenSessions)));
           return;
         }
         unawaited(
@@ -265,9 +264,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       onUpgrade: () => unawaited(_openUpgrade()),
       onTerminal: () {
         if (active == null) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(AppL10n.t.noOpenSessions)),
-          );
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(AppL10n.t.noOpenSessions)));
           return;
         }
         unawaited(_openTerminal(active));
@@ -337,6 +335,11 @@ class _HostWorkspaceViewState extends State<_HostWorkspaceView> {
   bool _languageListenerAdded = false;
   WebViewController? _webView;
   String? _currentUrl;
+
+  /// Conversations the user opened in this run, in visit order. Cmd+L falls
+  /// back to these when the web UI has no session tabs to switch.
+  final List<String> _visitedSessions = [];
+  bool _cyclingSession = false;
   String? _savedUrl;
   bool _savedUrlLoaded = false;
   Timer? _saveUrlDebounce;
@@ -348,8 +351,17 @@ class _HostWorkspaceViewState extends State<_HostWorkspaceView> {
   _WorkspaceAuth _auth = _WorkspaceAuth.checking;
   String? _target;
   String? _failure;
-  int _loadAttempts = 0;
   bool _entered = false;
+
+  /// Manual retry escalation (reload -> clear cache -> rebuild). There is no
+  /// timeout-based watchdog: a slow-but-healthy page must never be reloaded
+  /// behind the user's back.
+  final WorkspaceRecovery _recovery = WorkspaceRecovery();
+  bool _recovering = false;
+  String _pageState = 'unknown';
+  int _pairAttempts = 0;
+  bool _pairRetrying = false;
+  final List<String> _events = [];
 
   /// 避免进入会话时自动弹出输入法。
   ///
@@ -435,32 +447,35 @@ class _HostWorkspaceViewState extends State<_HostWorkspaceView> {
 })();
 ''';
 
-  /// Reports whether the loaded page actually rendered. A blank body or a
-  /// login screen means the session is not usable even though a cookie was
-  /// present.
+  /// Watches only for opencode's single-use pairing failure page. It does not
+  /// try to judge whether the app "rendered": a slow page must not be treated
+  /// as broken. `ok` is reported for diagnostics only.
   static const _pageHealthScript = r'''
     (function(){
-      try {
-        var href = location.href;
-        if (window.__tdHealthHref === href) return;
-        window.__tdHealthHref = href;
-        // Give the SPA a moment to render before judging the page.
-        setTimeout(function(){
-          try {
-            if (location.href !== href) return;
+      if (window.__tdHealthInstalled) return;
+      window.__tdHealthInstalled = true;
+      function post(state) {
+        try {
+          TinyDeskPage.postMessage(JSON.stringify({state: state, href: location.href}));
+        } catch (e) {}
+      }
+      function check() {
+        try {
+          var path = location.pathname || '';
+          if (path.indexOf('/auth/connect') === 0) {
             var text = (document.body && document.body.innerText || '')
-              .replace(/\s+/g, ' ').trim();
-            var loginLike = /pairing link|连接到服务器|Connect to server/i.test(text);
-            var pairError = /expired or already used|opencode pair/i.test(text);
-            var state = text.length < 20
-              ? 'empty'
-              : (pairError ? 'pairerror' : (loginLike ? 'login' : 'ok'));
-            TinyDeskPage.postMessage(state);
-          } catch (e) {
-            TinyDeskPage.postMessage('ok');
+              .replace(/\s+/g, ' ');
+            if (/expired or already used/i.test(text)) post('pairerror');
+            return;
           }
-        }, 1500);
-      } catch (e) {}
+          var body = document.body;
+          if (body && (body.innerText || '').replace(/\s+/g, '').length > 0) {
+            post('ok');
+          }
+        } catch (e) {}
+      }
+      setTimeout(check, 1500);
+      setInterval(check, 5000);
     })();
   ''';
 
@@ -525,7 +540,8 @@ class _HostWorkspaceViewState extends State<_HostWorkspaceView> {
   /// (`opencode.global.dat:language`, a `{"locale":"xx"}` JSON). Write it
   /// before use and on switches; the reload inside the script happens
   /// only when the stored locale differs.
-  static String _opencodeLanguageScript(String code) => """
+  static String _opencodeLanguageScript(String code) =>
+      """
     (function(){
       var target = '$code';
       try {
@@ -541,18 +557,21 @@ class _HostWorkspaceViewState extends State<_HostWorkspaceView> {
 
   void _syncOpencodeLanguage() {
     if (_webView == null) return;
-    _webView
-        ?.runJavaScript(_opencodeLanguageScript(widget.language.resolvedCode));
+    _webView?.runJavaScript(
+      _opencodeLanguageScript(widget.language.resolvedCode),
+    );
   }
 
   void _onStateChanged() {
     final snapshot = _session.connection.state;
     if (snapshot.phase == ConnectionPhase.ready && !_entered) {
       _entered = true;
-      unawaited(_enterWorkspace().timeout(
-        const Duration(seconds: 45),
-        onTimeout: () => _fail(AppL10n.t.connectionLost),
-      ));
+      unawaited(
+        _enterWorkspace().timeout(
+          const Duration(seconds: 45),
+          onTimeout: () => _fail(AppL10n.t.connectionLost),
+        ),
+      );
     } else if (snapshot.phase != ConnectionPhase.ready) {
       _entered = false;
     }
@@ -601,7 +620,13 @@ class _HostWorkspaceViewState extends State<_HostWorkspaceView> {
   }
 
   void _ensureWebView() {
-    _webView ??= WebViewController()
+    _webView ??= _createWebView();
+  }
+
+  /// Builds a fresh controller. Rebuilding is the documented last automatic
+  /// recovery step, so creation lives in one place.
+  WebViewController _createWebView() {
+    return WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..addJavaScriptChannel(
         'TinyDeskPage',
@@ -611,6 +636,7 @@ class _HostWorkspaceViewState extends State<_HostWorkspaceView> {
         NavigationDelegate(
           onUrlChange: (change) {
             _currentUrl = change.url;
+            _rememberVisitedSession(change.url);
             _scheduleSaveUrl(change.url);
             if (_auth == _WorkspaceAuth.pairing) {
               unawaited(_completePairing(change.url));
@@ -622,7 +648,7 @@ class _HostWorkspaceViewState extends State<_HostWorkspaceView> {
             );
             // -999 is a cancelled navigation (we redirected it ourselves).
             if (error.isForMainFrame == true && error.errorCode != -999) {
-              _fail(AppL10n.t.connectionLost);
+              unawaited(_handleUnhealthy());
             }
           },
           onPageFinished: (_) {
@@ -649,10 +675,20 @@ class _HostWorkspaceViewState extends State<_HostWorkspaceView> {
     setState(() {
       _auth = _WorkspaceAuth.checking;
       _failure = null;
-      if (!isRetry) _loadAttempts = 0;
+      if (!isRetry) {
+        _recovery.reset();
+        _pairAttempts = 0;
+      }
     });
 
     final origin = 'http://127.0.0.1:${_host.localPort}';
+
+    // A server upgrade ships a new front-end bundle under a new asset hash.
+    // Detect a changed build and drop the cached web front end (cookies and
+    // localStorage are kept) so the view never runs a stale bundle against
+    // the new API.
+    await _syncFrontendBuild(origin);
+
     final target = await _restoreTarget();
     _target = target;
 
@@ -694,8 +730,13 @@ class _HostWorkspaceViewState extends State<_HostWorkspaceView> {
     if (!mounted) return;
     setState(() {});
     final origin = 'http://127.0.0.1:${_host.localPort}';
-    final target = _target == null ? null : await _resolveTarget(origin, _target!);
+    final target = _target == null
+        ? null
+        : await _resolveTarget(origin, _target!);
     _target = target;
+    _pairAttempts = 0;
+    _pageState = 'rendered';
+    _recovery.reset();
     if (target != null && url != target) {
       await _webView?.loadRequest(Uri.parse(target));
     }
@@ -713,8 +754,7 @@ class _HostWorkspaceViewState extends State<_HostWorkspaceView> {
   }
 
   Future<bool> _targetExists(String url) async {
-    final client = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 5);
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
     try {
       final request = await client.getUrl(Uri.parse(url));
       final cookie = await const WebData().sessionCookie(_host.localPort);
@@ -724,7 +764,9 @@ class _HostWorkspaceViewState extends State<_HostWorkspaceView> {
           '${cookie.key}=${cookie.value}',
         );
       }
-      final response = await request.close().timeout(const Duration(seconds: 10));
+      final response = await request.close().timeout(
+        const Duration(seconds: 10),
+      );
       await response.drain<void>();
       return response.statusCode != 404;
     } catch (_) {
@@ -735,41 +777,240 @@ class _HostWorkspaceViewState extends State<_HostWorkspaceView> {
     }
   }
 
-  /// Page health report from the web view. An empty page or a login page
-  /// after a successful auth means something went wrong: retry once through
-  /// the entry point, then surface a failure instead of a blank screen.
-  void _onPageHealth(String state) {
-    if (state == 'ok') return;
-    if (state == 'pairerror') {
-      // The one-time link was rejected by the server.
+  /// Only pairing failures are acted on automatically. Everything else is
+  /// left to the user: a slow or blank-looking page must never be reloaded
+  /// behind their back.
+  void _onPageHealth(String raw) {
+    if (raw.isEmpty) return;
+    var state = raw;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map && decoded['state'] is String) {
+        state = decoded['state'] as String;
+      }
+    } catch (_) {}
+    if (state == 'ok') {
+      _pageState = 'rendered';
+      _recovery.reset();
+      return;
+    }
+    if (state != 'pairerror') return;
+    _pageState = 'pairerror';
+    _logEvent('health:pairerror');
+    unawaited(_retryPairing());
+  }
+
+  /// A pairing link is single-use. If the server rejects it (tunnel reset,
+  /// service restart, or a second load), mint a fresh one instead of showing
+  /// a dead end, but never loop forever.
+  Future<void> _retryPairing() async {
+    if (_pairRetrying) return;
+    if (_pairAttempts >= 3) {
       _fail(AppL10n.t.pairingLinkExpired);
       return;
     }
-    // During the pairing login the page legitimately shows a login screen.
-    if (_auth == _WorkspaceAuth.pairing) return;
-    if (_loadAttempts < 1) {
-      _loadAttempts++;
-      unawaited(_enterWorkspace(isRetry: true).timeout(
-        const Duration(seconds: 45),
-        onTimeout: () => _fail(AppL10n.t.connectionLost),
-      ));
-      return;
+    _pairRetrying = true;
+    _pairAttempts += 1;
+    _logEvent('pair link rejected, re-pairing ($_pairAttempts)');
+    try {
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      if (!mounted) return;
+      await _enterWorkspace(isRetry: true);
+    } finally {
+      _pairRetrying = false;
     }
-    _fail(AppL10n.t.pageLoadFailed);
   }
 
-  /// A stored cookie can outlive the server session (service restart, expiry).
-  /// Verifying it avoids opening an unauthenticated page that renders blank.
-  Future<bool> _cookieStillValid(String origin, MapEntry<String, String> cookie) async {
-    final client = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 5);
+  /// One automatic step when the page fails to load: clear the cached front
+  /// end and rebuild the web view. A second failure asks the user
+  /// (diagnostics / reconnect) instead of looping.
+  Future<void> _handleUnhealthy() async {
+    if (!mounted || _recovering) return;
+    _recovering = true;
+    try {
+      final origin = 'http://127.0.0.1:${_host.localPort}';
+      final decision = _recovery.onUnhealthy(now: DateTime.now());
+      _logEvent(
+        'recover:${decision.action.name}'
+        '${decision.reason == null ? '' : ' (${decision.reason})'}',
+      );
+      switch (decision.action) {
+        case RecoveryAction.none:
+          break;
+        case RecoveryAction.recover:
+          await _applyRecover(origin);
+          break;
+        case RecoveryAction.needsUser:
+          _fail(AppL10n.t.recoveryExhausted);
+          break;
+      }
+    } finally {
+      _recovering = false;
+    }
+  }
+
+  /// The single automatic step: clear the cached front end and rebuild the
+  /// web view, then reload the saved page.
+  Future<void> _applyRecover(String origin) async {
+    await const WebData().clearWebCache();
+    _webView = _createWebView();
+    _auth = _WorkspaceAuth.checking;
+    _failure = null;
+    if (mounted) setState(() {});
+    await _loadTarget(origin);
+  }
+
+  Future<void> _loadTarget(String origin) async {
+    final target = _target;
+    final url = (target != null && target.startsWith(origin))
+        ? target
+        : '$origin/';
+    await _webView?.loadRequest(Uri.parse(url));
+  }
+
+  Future<({bool healthy, String? build})> _probeService(String origin) async {
+    final build = await _fetchFrontendBuild(origin);
+    return (healthy: build != null, build: build);
+  }
+
+  /// The manual tier's reconnect: wipe every bit of web data (cookies,
+  /// localStorage, service workers) and start the host over, which re-pairs.
+  Future<void> _reconnectWithReset() async {
+    await const WebData().resetWebData();
+    _recovery.reset();
+    _pairAttempts = 0;
+    if (!mounted) return;
+    await _enterWorkspace();
+  }
+
+  void _logEvent(String event) {
+    final now = DateTime.now();
+    final ts =
+        '${now.hour.toString().padLeft(2, '0')}:'
+        '${now.minute.toString().padLeft(2, '0')}:'
+        '${now.second.toString().padLeft(2, '0')}';
+    final tag = '${_host.name}#${_host.localPort}';
+    _events.add('$ts [$tag] $event');
+    if (_events.length > 30) _events.removeAt(0);
+    debugPrint('OC recover $ts [$tag] $event');
+  }
+
+  Future<void> _showDiagnostics() async {
+    final origin = 'http://127.0.0.1:${_host.localPort}';
+    final probe = await _probeService(origin);
+    final stored = await _stateStore.loadFrontendBuild(_host.id);
+    final version = await _fetchServerVersion(origin);
+    final lines = <String>[
+      '${AppL10n.t.diagHost}: ${_host.name} (${_host.id})',
+      '${AppL10n.t.diagOrigin}: $origin',
+      '${AppL10n.t.diagVersion}: ${version ?? '?'}',
+      '${AppL10n.t.diagBuild}: server=${probe.build ?? '?'} '
+          'stored=${stored ?? '?'}',
+      '${AppL10n.t.diagState}: $_pageState, auth=${_auth.name}',
+      '${AppL10n.t.diagRecovery}: level=${_recovery.level} '
+          'exhausted=${_recovery.exhausted}',
+      '',
+      AppL10n.t.diagEvents,
+      ...(_events.isEmpty ? const <String>['-'] : _events),
+    ];
+    final text = lines.join('\n');
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(AppL10n.t.diagTitle),
+        content: SingleChildScrollView(child: SelectableText(text)),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: text));
+              Navigator.pop(ctx);
+            },
+            child: Text(AppL10n.t.copyDiagnostics),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(AppL10n.t.close),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<String?> _fetchServerVersion(String origin) async {
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 4);
+    try {
+      final request = await client.getUrl(Uri.parse('$origin/api/info'));
+      final cookie = await const WebData().sessionCookie(_host.localPort);
+      if (cookie != null) {
+        request.headers.set(
+          HttpHeaders.cookieHeader,
+          '${cookie.key}=${cookie.value}',
+        );
+      }
+      final response = await request.close().timeout(
+        const Duration(seconds: 6),
+      );
+      final body = await response.transform(utf8.decoder).join();
+      if (response.statusCode != 200) return null;
+      final data = jsonDecode(body);
+      if (data is Map && data['version'] is String) {
+        return data['version'] as String;
+      }
+    } catch (_) {
+    } finally {
+      client.close(force: true);
+    }
+    return null;
+  }
+
+  /// Reads the current front-end build hash from [origin]'s HTML and, when it
+  /// differs from the last build this host ran, clears the cached web data.
+  /// This keeps the embedded front end in step with the opencode server after
+  /// an automatic upgrade, which is the common cause of "no data loads".
+  Future<void> _syncFrontendBuild(String origin) async {
+    final build = await _fetchFrontendBuild(origin);
+    if (build == null) return;
+    final previous = await _stateStore.loadFrontendBuild(_host.id);
+    if (previous != build) {
+      await const WebData().clearWebCache();
+      await _stateStore.saveFrontendBuild(_host.id, build);
+    }
+  }
+
+  Future<String?> _fetchFrontendBuild(String origin) async {
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
+    try {
+      final request = await client.getUrl(Uri.parse('$origin/'));
+      final response = await request.close().timeout(
+        const Duration(seconds: 10),
+      );
+      final body = await response.transform(utf8.decoder).join();
+      final match = RegExp(r'/_assets/index-([A-Za-z0-9_-]+)\.js')
+          .firstMatch(body);
+      return match?.group(1);
+    } catch (_) {
+      // Network hiccups should not block entering the workspace.
+      return null;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Future<bool> _cookieStillValid(
+    String origin,
+    MapEntry<String, String> cookie,
+  ) async {
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
     try {
       final request = await client.getUrl(Uri.parse('$origin/api/session'));
       request.headers.set(
         HttpHeaders.cookieHeader,
         '${cookie.key}=${cookie.value}',
       );
-      final response = await request.close().timeout(const Duration(seconds: 10));
+      final response = await request.close().timeout(
+        const Duration(seconds: 10),
+      );
       await response.drain<void>();
       return response.statusCode == 200;
     } catch (_) {
@@ -812,10 +1053,18 @@ class _HostWorkspaceViewState extends State<_HostWorkspaceView> {
   /// tab. Tabs (their order and which ones are open) live inside the web UI,
   /// so dispatching its own shortcut keeps the same order the user sees and
   /// never navigates to a conversation that was not opened.
+  ///
+  /// Builds without session tabs ignore that shortcut, which is why the
+  /// remote host looked "stuck" next to the local one. When the route did not
+  /// move shortly after the dispatch, fall back to opening the next
+  /// conversation this host already visited.
   Future<void> cycleSession() async {
     final webView = _webView;
-    if (webView == null) return;
-    const script = r"""
+    if (webView == null || _cyclingSession) return;
+    _cyclingSession = true;
+    try {
+      final before = _currentUrl;
+      const script = r"""
       (function () {
         var opts = {
           key: 'ArrowDown',
@@ -830,11 +1079,30 @@ class _HostWorkspaceViewState extends State<_HostWorkspaceView> {
         document.dispatchEvent(new KeyboardEvent('keyup', opts));
       })();
     """;
-    try {
-      await webView.runJavaScript(script);
-    } catch (error) {
-      debugPrint('[session-cycle] js failed: $error');
+      try {
+        await webView.runJavaScript(script);
+      } catch (error) {
+        debugPrint('[session-cycle] js failed: $error');
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      if (!mounted || _currentUrl != before) return;
+      final next = nextVisitedSession(
+        _visitedSessions,
+        sessionIdFromRoute(before),
+      );
+      final base = serverBase(before);
+      if (next == null || base == null) return;
+      await webView.loadRequest(Uri.parse('$base/session/$next'));
+    } finally {
+      _cyclingSession = false;
     }
+  }
+
+  void _rememberVisitedSession(String? url) {
+    final id = sessionIdFromRoute(url);
+    if (id == null) return;
+    _visitedSessions.remove(id);
+    _visitedSessions.add(id);
   }
 
   Future<void> openFiles() async {
@@ -842,9 +1110,8 @@ class _HostWorkspaceViewState extends State<_HostWorkspaceView> {
     // project as a parallel tree root and the user expands what they need.
     if (widget.manager.fileBrowser == null ||
         _session.connection.session == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(AppL10n.t.connectionNotReady)),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(AppL10n.t.connectionNotReady)));
       return;
     }
     widget.manager.showFileBrowser();
@@ -856,13 +1123,15 @@ class _HostWorkspaceViewState extends State<_HostWorkspaceView> {
     if (snapshot.phase == ConnectionPhase.failed) {
       return _ErrorBody(
         message: snapshot.message ?? AppL10n.t.connectionFailedTitle,
-        onRetry: () => unawaited(widget.manager.retry(_host.id)),
+        onReconnect: () => unawaited(widget.manager.retry(_host.id)),
+        onDiagnostics: () => unawaited(_showDiagnostics()),
       );
     }
     if (_auth == _WorkspaceAuth.failed) {
       return _ErrorBody(
         message: _failure ?? AppL10n.t.pageLoadFailed,
-        onRetry: () => unawaited(_enterWorkspace()),
+        onReconnect: () => unawaited(_reconnectWithReset()),
+        onDiagnostics: () => unawaited(_showDiagnostics()),
       );
     }
     final webView = _webView;
@@ -888,10 +1157,15 @@ class _HostWorkspaceViewState extends State<_HostWorkspaceView> {
 }
 
 class _ErrorBody extends StatelessWidget {
-  const _ErrorBody({required this.message, this.onRetry});
+  const _ErrorBody({
+    required this.message,
+    this.onReconnect,
+    this.onDiagnostics,
+  });
 
   final String message;
-  final VoidCallback? onRetry;
+  final VoidCallback? onReconnect;
+  final VoidCallback? onDiagnostics;
 
   @override
   Widget build(BuildContext context) {
@@ -913,7 +1187,20 @@ class _ErrorBody extends StatelessWidget {
               style: Theme.of(context).textTheme.bodyLarge,
             ),
             const SizedBox(height: 24),
-            FilledButton(onPressed: onRetry, child: Text(AppL10n.t.retry)),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                FilledButton(
+                  onPressed: onReconnect,
+                  child: Text(AppL10n.t.reconnect),
+                ),
+                const SizedBox(width: 8),
+                TextButton(
+                  onPressed: onDiagnostics,
+                  child: Text(AppL10n.t.diagnostics),
+                ),
+              ],
+            ),
           ],
         ),
       ),

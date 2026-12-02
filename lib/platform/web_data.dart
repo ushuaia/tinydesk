@@ -18,6 +18,26 @@ class WebData {
     } catch (_) {}
   }
 
+  /// Drops the cached web front end (HTML/JS/assets), service workers and
+  /// IndexedDB, while keeping cookies and localStorage. Used when the
+  /// opencode server version changes so the web view never runs a stale
+  /// bundle against a newer API. A no-op on platforms without the channel.
+  Future<void> clearWebCache() async {
+    try {
+      await _channel.invokeMethod<void>('clearWebCache');
+    } catch (_) {}
+  }
+
+  /// Drops *everything* the web view stored for every host, including cookies
+  /// and localStorage. This is the last-resort reset behind an explicit user
+  /// confirmation; it also signs the user out and empties opencode's
+  /// client-side project registry.
+  Future<void> resetWebData() async {
+    try {
+      await _channel.invokeMethod<void>('resetWebData');
+    } catch (_) {}
+  }
+
   /// The session cookie that authenticates [localPort]'s opencode server,
   /// read live from the WebView store. This is the single source of truth
   /// for native HTTP features (project roots, favorite sync).

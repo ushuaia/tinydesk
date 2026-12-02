@@ -2126,6 +2126,120 @@ abstract class AppLocalizations {
   /// **'The page failed to load — tap retry'**
   String get pageLoadFailed;
 
+  /// No description provided for @recovering.
+  ///
+  /// In en, this message translates to:
+  /// **'Recovering the page…'**
+  String get recovering;
+
+  /// No description provided for @recoveryExhausted.
+  ///
+  /// In en, this message translates to:
+  /// **'Clearing the cache and rebuilding did not bring the page back. Reconnect, or check diagnostics.'**
+  String get recoveryExhausted;
+
+  /// No description provided for @diagnostics.
+  ///
+  /// In en, this message translates to:
+  /// **'Diagnostics'**
+  String get diagnostics;
+
+  /// No description provided for @copyDiagnostics.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy diagnostics'**
+  String get copyDiagnostics;
+
+  /// No description provided for @openInBrowser.
+  ///
+  /// In en, this message translates to:
+  /// **'Open in system browser'**
+  String get openInBrowser;
+
+  /// No description provided for @relogin.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in again'**
+  String get relogin;
+
+  /// No description provided for @reloginTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in again?'**
+  String get reloginTitle;
+
+  /// No description provided for @reloginBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Clears the saved session cookie and starts a new opencode login. Open tabs and projects are kept.'**
+  String get reloginBody;
+
+  /// No description provided for @resetWebData.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset web data'**
+  String get resetWebData;
+
+  /// No description provided for @resetWebDataTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset web data?'**
+  String get resetWebDataTitle;
+
+  /// No description provided for @resetWebDataBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Clears the web cache, sign-in state and local tabs/projects. You will need to sign in again. Server-side sessions are not affected.'**
+  String get resetWebDataBody;
+
+  /// No description provided for @diagTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Connection diagnostics'**
+  String get diagTitle;
+
+  /// No description provided for @diagHost.
+  ///
+  /// In en, this message translates to:
+  /// **'Host'**
+  String get diagHost;
+
+  /// No description provided for @diagOrigin.
+  ///
+  /// In en, this message translates to:
+  /// **'Origin'**
+  String get diagOrigin;
+
+  /// No description provided for @diagVersion.
+  ///
+  /// In en, this message translates to:
+  /// **'opencode version'**
+  String get diagVersion;
+
+  /// No description provided for @diagBuild.
+  ///
+  /// In en, this message translates to:
+  /// **'Front-end build'**
+  String get diagBuild;
+
+  /// No description provided for @diagState.
+  ///
+  /// In en, this message translates to:
+  /// **'Page state'**
+  String get diagState;
+
+  /// No description provided for @diagRecovery.
+  ///
+  /// In en, this message translates to:
+  /// **'Recovery level'**
+  String get diagRecovery;
+
+  /// No description provided for @diagEvents.
+  ///
+  /// In en, this message translates to:
+  /// **'Recent events'**
+  String get diagEvents;
+
   /// No description provided for @pairingLinkExpired.
   ///
   /// In en, this message translates to:

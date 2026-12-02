@@ -1144,6 +1144,63 @@ class AppLocalizationsZh extends AppLocalizations {
   String get pageLoadFailed => '页面加载异常，请点击重试';
 
   @override
+  String get recovering => '正在自动恢复页面…';
+
+  @override
+  String get recoveryExhausted => '清缓存并重建后页面仍未恢复。可重新连接或查看诊断。';
+
+  @override
+  String get diagnostics => '诊断';
+
+  @override
+  String get copyDiagnostics => '复制诊断信息';
+
+  @override
+  String get openInBrowser => '在系统浏览器打开';
+
+  @override
+  String get relogin => '重新登录';
+
+  @override
+  String get reloginTitle => '重新登录？';
+
+  @override
+  String get reloginBody => '会清除已保存的会话 cookie 并重新走 opencode 登录，保留已打开的标签和项目。';
+
+  @override
+  String get resetWebData => '重置网页数据';
+
+  @override
+  String get resetWebDataTitle => '重置网页数据？';
+
+  @override
+  String get resetWebDataBody => '会清除网页缓存、登录状态和本机标签/项目列表，需要重新登录。服务端的会话不受影响。';
+
+  @override
+  String get diagTitle => '连接诊断';
+
+  @override
+  String get diagHost => '主机';
+
+  @override
+  String get diagOrigin => '地址';
+
+  @override
+  String get diagVersion => 'opencode 版本';
+
+  @override
+  String get diagBuild => '前端构建';
+
+  @override
+  String get diagState => '页面状态';
+
+  @override
+  String get diagRecovery => '恢复级别';
+
+  @override
+  String get diagEvents => '最近事件';
+
+  @override
   String get pairingLinkExpired => '登录链接已失效，请点击重试';
 
   @override

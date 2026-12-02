@@ -14,9 +14,15 @@ import '../data/local_session.dart';
 import 'connection_state.dart';
 
 class Backoff {
+  // Reconnects are deliberately slow: a tight retry loop trips OpenSSH
+  // per-source penalties / fail2ban and then even valid attempts are closed,
+  // which turns a one-off blip into a long outage. Manual reconnect is
+  // immediate; these delays only apply to automatic retries.
+  static const _seconds = [60, 120, 240, 480, 900];
+
   Duration next(int attempt) {
-    final seconds = [1, 2, 4, 8, 15, 30][attempt.clamp(0, 5).toInt()];
-    return Duration(seconds: seconds);
+    final index = attempt.clamp(0, _seconds.length - 1).toInt();
+    return Duration(seconds: _seconds[index]);
   }
 }
 
@@ -27,15 +33,21 @@ class ConnectionController extends ValueNotifier<ConnectionSnapshot> {
     this.connectTimeout = const Duration(seconds: 90),
     this.keepAliveInterval = const Duration(seconds: 30),
     this.keepAliveTimeout = const Duration(seconds: 20),
-  })  : _opener = opener ?? openSshTunnel,
-        _backoff = backoff ?? Backoff(),
-        super(const ConnectionSnapshot(phase: ConnectionPhase.idle));
+    this.authRetryDelay = const Duration(minutes: 3),
+  }) : _opener = opener ?? openSshTunnel,
+       _backoff = backoff ?? Backoff(),
+       super(const ConnectionSnapshot(phase: ConnectionPhase.idle));
 
   static const _maxRetries = 5;
 
   final Duration connectTimeout;
   final Duration keepAliveInterval;
   final Duration keepAliveTimeout;
+
+  /// A rejected SSH key is usually transient on the server side (per-source
+  /// auth penalties after a burst of failures). Retry exactly once, slowly,
+  /// then stop so a short penalty never becomes a retry storm.
+  final Duration authRetryDelay;
 
   final TunnelOpener _opener;
   final Backoff _backoff;
@@ -47,6 +59,12 @@ class ConnectionController extends ValueNotifier<ConnectionSnapshot> {
   bool _connecting = false;
   bool _disposed = false;
   int _attempt = 0;
+  bool _authRetryScheduled = false;
+
+  /// Bumped on every accepted [connect]. A delayed retry captures this value
+  /// and is skipped when a newer connect happened in the meantime, so a
+  /// stale retry can never tear down a healthy connection.
+  int _generation = 0;
 
   Host? _host;
   String? _privateKey;
@@ -80,8 +98,11 @@ class ConnectionController extends ValueNotifier<ConnectionSnapshot> {
   }) async {
     if (_connecting) return;
     _connecting = true;
+    _generation += 1;
     _manualDisconnect = false;
     _attempt = attempt;
+    // A fresh (manual) connect re-arms the single auth retry.
+    if (attempt == 0) _authRetryScheduled = false;
     _host = host;
     _privateKey = privateKey;
     _passphrase = passphrase;
@@ -91,7 +112,11 @@ class ConnectionController extends ValueNotifier<ConnectionSnapshot> {
     await _closeSession();
 
     try {
-      _set(host.isLocal ? ConnectionPhase.tunneling : ConnectionPhase.sshConnecting);
+      _set(
+        host.isLocal
+            ? ConnectionPhase.tunneling
+            : ConnectionPhase.sshConnecting,
+      );
 
       final Future<TunnelSession> opening = host.isLocal
           ? LocalSession.open(host)
@@ -128,11 +153,21 @@ class ConnectionController extends ValueNotifier<ConnectionSnapshot> {
       // only asks for a one-time link when the page is not authenticated
       // yet. Skipping it saves an SSH round-trip on every connect.
       _attempt = 0;
+      _authRetryScheduled = false;
       state = state.copyWith(phase: ConnectionPhase.ready);
       _startKeepAlive();
     } on SshError catch (error) {
-      debugPrint('connect failed (ssh): ${error.userMessage}');
-      _fail(error.userMessage);
+      debugPrint('connect failed (ssh ${host.name}): ${error.userMessage}');
+      if (error is SshAuthFailed) {
+        // Rejected key: retry once after a long delay (the server may be
+        // penalising our source), then stop.
+        _failAuth(error.userMessage);
+      } else if (error is HostKeyMismatch) {
+        // A changed host key needs the user's decision; never auto-retry.
+        _fail(error.userMessage, retryable: false);
+      } else {
+        _fail(error.userMessage);
+      }
     } on OpencodeError catch (error) {
       debugPrint('connect failed (opencode): ${error.userMessage}');
       _fail(error.userMessage);
@@ -144,29 +179,43 @@ class ConnectionController extends ValueNotifier<ConnectionSnapshot> {
     }
   }
 
-  void _fail(String message) {
+  void _fail(String message, {bool retryable = true}) {
     if (_manualDisconnect) return;
     unawaited(_closeSession());
-    if (_attempt > 0 && _attempt < _maxRetries) {
+    if (retryable && _attempt > 0 && _attempt < _maxRetries) {
       _scheduleRetry(message);
       return;
     }
-    state = ConnectionSnapshot(
-      phase: ConnectionPhase.failed,
-      message: message,
-    );
+    state = ConnectionSnapshot(phase: ConnectionPhase.failed, message: message);
   }
 
-  void _scheduleRetry([String? message]) {
+  /// One slow retry for a rejected key, then give up. The first rejection
+  /// schedules [authRetryDelay]; the retry's rejection lands here again with
+  /// the flag already set and stops.
+  void _failAuth(String message) {
+    if (_manualDisconnect) return;
+    unawaited(_closeSession());
+    if (!_authRetryScheduled) {
+      _authRetryScheduled = true;
+      _scheduleRetry(message, authRetryDelay);
+      return;
+    }
+    state = ConnectionSnapshot(phase: ConnectionPhase.failed, message: message);
+  }
+
+  void _scheduleRetry([String? message, Duration? delay]) {
     if (_manualDisconnect || _host == null || _privateKey == null) return;
-    final delay = _backoff.next(_attempt);
+    final wait = delay ?? _backoff.next(_attempt);
     final nextAttempt = _attempt + 1;
+    final generation = _generation;
     state = ConnectionSnapshot(
       phase: ConnectionPhase.reconnecting,
-      message: message == null ? AppL10n.t.disconnectedReconnecting : AppL10n.t.reconnectingWith(message),
+      message: message == null
+          ? AppL10n.t.disconnectedReconnecting
+          : AppL10n.t.reconnectingWith(message),
     );
-    Future<void>.delayed(delay, () async {
-      if (_manualDisconnect) return;
+    Future<void>.delayed(wait, () async {
+      if (_manualDisconnect || generation != _generation) return;
       await connect(
         _host!,
         _privateKey!,
@@ -208,7 +257,10 @@ class ConnectionController extends ValueNotifier<ConnectionSnapshot> {
 
   void _startKeepAlive() {
     _keepAliveTimer?.cancel();
-    _keepAliveTimer = Timer.periodic(keepAliveInterval, (_) => _keepAliveOnce());
+    _keepAliveTimer = Timer.periodic(
+      keepAliveInterval,
+      (_) => _keepAliveOnce(),
+    );
   }
 
   /// One heartbeat. Skipped while the previous one is still in flight, and a
@@ -240,6 +292,7 @@ class ConnectionController extends ValueNotifier<ConnectionSnapshot> {
 
   Future<void> disconnect() async {
     _manualDisconnect = true;
+    _authRetryScheduled = false;
     await _closeSession();
     state = const ConnectionSnapshot(phase: ConnectionPhase.idle);
   }

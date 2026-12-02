@@ -67,6 +67,36 @@ enum TinyDeskChannels {
       .setMethodCallHandler { call, result in
         switch call.method {
         case "clearCookies":
+          // Only drop cookies. The previous implementation used
+          // allWebsiteDataTypes(), which also wiped localStorage / IndexedDB
+          // and therefore opencode's client-side project registry.
+          let store = WKWebsiteDataStore.default()
+          store.httpCookieStore.getAllCookies { cookies in
+            for cookie in cookies {
+              store.httpCookieStore.delete(cookie)
+            }
+            store.removeData(
+              ofTypes: [WKWebsiteDataTypeCookies],
+              modifiedSince: Date.distantPast
+            ) { result(true) }
+          }
+        case "clearWebCache":
+          // Drop the cached front end (HTML/JS/assets), service workers and
+          // IndexedDB while keeping cookies and localStorage. This lets the
+          // web view pick up a new opencode build after a server upgrade
+          // instead of running a stale bundle against the new API.
+          WKWebsiteDataStore.default().removeData(
+            ofTypes: [
+              WKWebsiteDataTypeDiskCache,
+              WKWebsiteDataTypeMemoryCache,
+              WKWebsiteDataTypeServiceWorkerRegistrations,
+              WKWebsiteDataTypeIndexedDBDatabases,
+            ],
+            modifiedSince: Date.distantPast
+          ) { result(true) }
+        case "resetWebData":
+          // Last-resort reset behind an explicit confirmation: drops cookies,
+          // localStorage and everything else the embedded web view stored.
           WKWebsiteDataStore.default().removeData(
             ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(),
             modifiedSince: Date.distantPast
