@@ -1,11 +1,10 @@
 import 'dart:async';
+
 import '../../core/app_language.dart';
 
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-
-
 
 import '../../data/remote_file.dart';
 import '../../ssh/tunnel_session.dart';
@@ -74,15 +73,22 @@ class ExplorerTree extends StatefulWidget {
 
 class _ExplorerTreeState extends State<ExplorerTree> {
   final Map<String, List<RemoteFile>> _children = {};
+
   /// Readable message per directory that failed to list.
   final Map<String, String> _errors = {};
+
   /// Last known mtime per listed directory, for the auto-sync poller.
   final Map<String, DateTime?> _dirMtimes = {};
   Timer? _autoSyncTimer;
   final Set<String> _loading = {};
+
+  /// Bumped whenever the page is handed a new tunnel (auto reconnect). Loads
+  /// started on the old session must not write into the new tree.
+  int _sessionGeneration = 0;
   // Expansion of plain directories, keyed by path.
   final Set<String> _expanded = {};
   late List<RemoteFile> _roots = [...widget.roots];
+
   /// Root shown in the tree; the other project roots live in the dropdown.
   String? _selectedRoot;
   bool _userPickedRoot = false;
@@ -159,7 +165,9 @@ class _ExplorerTreeState extends State<ExplorerTree> {
     // the tree now shows one project at a time behind the dropdown.
     _expanded.addAll(
       paths.where(
-        (entry) => !entry.startsWith('root:') && _roots.any((root) => entry.startsWith(root.path)),
+        (entry) =>
+            !entry.startsWith('root:') &&
+            _roots.any((root) => entry.startsWith(root.path)),
       ),
     );
   }
@@ -170,6 +178,23 @@ class _ExplorerTreeState extends State<ExplorerTree> {
   @override
   void didUpdateWidget(ExplorerTree oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.session, widget.session)) {
+      // Auto reconnect gave us a fresh tunnel. Requests started on the dead
+      // one may never complete, so their `_loading` marks would otherwise
+      // stay forever and the sidebar would sit on "loading".
+      _sessionGeneration++;
+      _loading.clear();
+      _errors.clear();
+      _dirMtimes.clear();
+      final targets = <String>{
+        ..._children.keys,
+        ..._expanded,
+        ?_effectiveRoot,
+      };
+      for (final path in targets) {
+        unawaited(_loadDirectory(path));
+      }
+    }
     if (oldWidget.refreshToken != widget.refreshToken) {
       unawaited(_refreshExpanded());
     }
@@ -182,7 +207,9 @@ class _ExplorerTreeState extends State<ExplorerTree> {
       }
     }
     if (oldWidget.currentPath != widget.currentPath) {
-      final isRoot = widget.roots.any((root) => root.path == widget.currentPath);
+      final isRoot = widget.roots.any(
+        (root) => root.path == widget.currentPath,
+      );
       if (!isRoot) {
         unawaited(_expandAncestors(widget.currentPath));
       }
@@ -208,7 +235,9 @@ class _ExplorerTreeState extends State<ExplorerTree> {
       }
     }
     final oldRoots = oldWidget.roots.map((r) => r.path).toSet();
-    final newRoots = widget.roots.where((r) => !oldRoots.contains(r.path)).toList();
+    final newRoots = widget.roots
+        .where((r) => !oldRoots.contains(r.path))
+        .toList();
     if (newRoots.isNotEmpty) {
       _roots = [...widget.roots];
       _restoreExpansions(widget.expandedPaths);
@@ -290,29 +319,30 @@ class _ExplorerTreeState extends State<ExplorerTree> {
 
   Future<void> _loadDirectory(String path) async {
     if (_loading.contains(path)) return;
+    final generation = _sessionGeneration;
     _loading.add(path);
     try {
       // Copy before sorting: a session may hand back a fixed-length list.
       final files = [...await widget.session.listDirectory(path)];
       final mtime = await widget.session.statModified(path);
+      if (!mounted || generation != _sessionGeneration) return;
       files.sort((a, b) {
         if (a.isDirectory != b.isDirectory) return a.isDirectory ? -1 : 1;
         return a.name.toLowerCase().compareTo(b.name.toLowerCase());
       });
-      if (!mounted) return;
       setState(() {
         _children[path] = files;
         _dirMtimes[path] = mtime;
         _errors.remove(path);
       });
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || generation != _sessionGeneration) return;
       setState(() {
         _children[path] = const [];
         _errors[path] = _describeDirectoryError(error);
       });
     } finally {
-      _loading.remove(path);
+      if (generation == _sessionGeneration) _loading.remove(path);
     }
   }
 
@@ -331,8 +361,9 @@ class _ExplorerTreeState extends State<ExplorerTree> {
 
   String _basename(String path) {
     if (path == '/' || path.isEmpty) return '/';
-    final trimmed =
-        path.endsWith('/') ? path.substring(0, path.length - 1) : path;
+    final trimmed = path.endsWith('/')
+        ? path.substring(0, path.length - 1)
+        : path;
     final slash = trimmed.lastIndexOf('/');
     return slash < 0 ? trimmed : trimmed.substring(slash + 1);
   }
@@ -380,11 +411,7 @@ class _ExplorerTreeState extends State<ExplorerTree> {
           ),
           child: Row(
             children: [
-              Icon(
-                Icons.folder_open,
-                size: 15,
-                color: scheme.onSurfaceVariant,
-              ),
+              Icon(Icons.folder_open, size: 15, color: scheme.onSurfaceVariant),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
@@ -455,7 +482,6 @@ class _ExplorerTreeState extends State<ExplorerTree> {
     if (selected is String) await _selectRoot(selected);
   }
 
-
   void _appendRows(List<Widget> rows, String path, int depth) {
     final expanded = _expanded.contains(path);
     rows.add(
@@ -466,11 +492,9 @@ class _ExplorerTreeState extends State<ExplorerTree> {
         expanded: expanded,
         loading: _loading.contains(path),
         highlighted: path == widget.currentPath,
-        onTap: () => _toggle(RemoteFile(
-          name: _basename(path),
-          path: path,
-          isDirectory: true,
-        )),
+        onTap: () => _toggle(
+          RemoteFile(name: _basename(path), path: path, isDirectory: true),
+        ),
       ),
     );
     if (!expanded) return;
@@ -536,6 +560,7 @@ class _ExplorerTreeState extends State<ExplorerTree> {
     return Icons.insert_drive_file_outlined;
   }
 }
+
 class _TreeRow extends StatefulWidget {
   const _TreeRow({
     required this.label,
@@ -594,20 +619,13 @@ class _TreeRowState extends State<_TreeRow> {
         .toDouble();
     final value = await AnchoredMenu.show(
       context: context,
-      anchor: Rect.fromLTWH(
-        left,
-        rowTopLeft.dy,
-        menuWidth,
-        rowBox.size.height,
-      ),
+      anchor: Rect.fromLTWH(left, rowTopLeft.dy, menuWidth, rowBox.size.height),
       width: menuWidth,
       items: [
         AnchoredMenuItem(label: AppL10n.t.open, value: 'open'),
         if (widget.onToggleFavorite != null)
           AnchoredMenuItem(
-            label: widget.favorite
-                ? AppL10n.t.unfavorite
-                : AppL10n.t.favorite,
+            label: widget.favorite ? AppL10n.t.unfavorite : AppL10n.t.favorite,
             value: 'favorite',
           ),
         AnchoredMenuItem(label: AppL10n.t.download, value: 'download'),
@@ -631,12 +649,14 @@ class _TreeRowState extends State<_TreeRow> {
     final background = widget.highlighted
         ? scheme.primary.withValues(alpha: 0.10)
         : _hovered
-            ? scheme.onSurface.withValues(alpha: 0.05)
-            : null;
-    final iconColor =
-        widget.highlighted ? scheme.primary : scheme.onSurfaceVariant;
+        ? scheme.onSurface.withValues(alpha: 0.05)
+        : null;
+    final iconColor = widget.highlighted
+        ? scheme.primary
+        : scheme.onSurfaceVariant;
     final file = widget.file;
-    final hasMenu = file != null &&
+    final hasMenu =
+        file != null &&
         (widget.onDownload != null ||
             widget.onCopyPath != null ||
             widget.onToggleFavorite != null);
@@ -670,21 +690,22 @@ class _TreeRowState extends State<_TreeRow> {
                 width: 16,
                 child: widget.isDirectory
                     ? (widget.loading
-                        ? const SizedBox(
-                            width: 12,
-                            height: 12,
-                            child:
-                                CircularProgressIndicator(strokeWidth: 1.5),
-                          )
-                        : AnimatedRotation(
-                            turns: widget.expanded ? 0.25 : 0,
-                            duration: const Duration(milliseconds: 120),
-                            child: Icon(
-                              Icons.chevron_right,
-                              size: 15,
-                              color: iconColor,
-                            ),
-                          ))
+                          ? const SizedBox(
+                              width: 12,
+                              height: 12,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 1.5,
+                              ),
+                            )
+                          : AnimatedRotation(
+                              turns: widget.expanded ? 0.25 : 0,
+                              duration: const Duration(milliseconds: 120),
+                              child: Icon(
+                                Icons.chevron_right,
+                                size: 15,
+                                color: iconColor,
+                              ),
+                            ))
                     : const SizedBox.shrink(),
               ),
               Icon(
@@ -722,10 +743,7 @@ class _TreeRowState extends State<_TreeRow> {
                     child: SizedBox(
                       width: 24,
                       height: 24,
-                      child: Icon(
-                        Icons.more_horiz,
-                        size: 15,
-                      ),
+                      child: Icon(Icons.more_horiz, size: 15),
                     ),
                   ),
                 ),
@@ -745,16 +763,11 @@ class _LoadingRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: EdgeInsets.only(
-        left: 20.0 + depth * 14,
-        top: 4,
-        bottom: 4,
-      ),
+      padding: EdgeInsets.only(left: 20.0 + depth * 14, top: 4, bottom: 4),
       child: Text(
         AppL10n.t.loading,
-        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
+        style: Theme.of(context).textTheme.bodySmall
+            ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
       ),
     );
   }
@@ -802,9 +815,7 @@ class _ErrorRow extends StatelessWidget {
               message,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: Theme.of(context)
-                  .textTheme
-                  .bodySmall
+              style: Theme.of(context).textTheme.bodySmall
                   ?.copyWith(color: scheme.error),
             ),
           ),
@@ -821,7 +832,6 @@ class _ErrorRow extends StatelessWidget {
     );
   }
 }
-
 
 /// Faint vertical lines under each ancestor level, like VSCode's guides.
 class _GuidePainter extends CustomPainter {
