@@ -48,6 +48,11 @@ class AppSessionManager extends ChangeNotifier with WidgetsBindingObserver {
   bool _disposed = false;
   bool _restored = false;
 
+  /// Hosts that were healthy when the app last went to the background. On
+  /// resume only these get a reconnect chain — never a host that was already
+  /// failed, and never one that was never connected.
+  final Map<String, bool> _readyBeforeBackground = {};
+
   // Lazily created placeholders so legacy getters stay non-null before any
   // session exists (used by tests and the floating terminal ball).
   ConnectionController? _idleConnection;
@@ -290,6 +295,7 @@ class AppSessionManager extends ChangeNotifier with WidgetsBindingObserver {
     final index = _order.indexOf(hostId);
     final session = _sessions.remove(hostId);
     _order.remove(hostId);
+    _readyBeforeBackground.remove(hostId);
     if (session == null) return;
     final connectionListener = _connectionListeners.remove(hostId);
     final terminalListener = _terminalListeners.remove(hostId);
@@ -464,12 +470,29 @@ class AppSessionManager extends ChangeNotifier with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (_disposed || state != AppLifecycleState.resumed || _sessions.isEmpty) {
+    if (_disposed) return;
+    if (state != AppLifecycleState.resumed) {
+      // Remember which hosts were healthy when the app went away. Only those
+      // are allowed to reconnect on resume: focus changes must not turn a
+      // failed session into a burst of auth attempts.
+      for (final session in _sessions.values) {
+        _readyBeforeBackground[session.host.id] =
+            session.phase == ConnectionPhase.ready;
+      }
       return;
     }
-    // Only keep the background task fresh. Do NOT retry failed sessions here:
-    // every window focus change fires this, which turned simple window
-    // switching into a burst of SSH auth attempts.
+
+    // Back in the foreground: if a host was healthy before and its tunnel is
+    // now dead, hand it to the bounded reconnect chain. A host that is still
+    // ready (simple window focus change) is untouched.
+    for (final session in _sessions.values) {
+      final wasReady = _readyBeforeBackground.remove(session.host.id) ?? false;
+      if (wasReady && session.phase == ConnectionPhase.failed) {
+        session.connection.resumeIfDropped();
+      }
+    }
+    _readyBeforeBackground.clear();
+    // Keep the background task fresh.
     unawaited(_resumeBackgroundTask());
   }
 

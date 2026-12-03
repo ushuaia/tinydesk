@@ -45,15 +45,70 @@ class DocumentOpener {
     }
     final host = target;
 
+    var key = '';
+    String? passphrase;
+    if (!host.isLocal) {
+      final pair = await keyStore.read(
+        host.id,
+        hasPassphrase: host.hasPassphrase,
+      );
+      if (!context.mounted) return false;
+      if (pair == null) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(AppL10n.t.hostKeyMissing)));
+        return false;
+      }
+      key = pair.$1;
+      passphrase = pair.$2;
+    }
+
     final needsConnect =
         manager.phaseOf(host.id) != ConnectionPhase.ready ||
         !manager.hasSession(host.id);
     if (needsConnect) {
-      // No automatic reconnect: opening a document never dials the host.
-      // Open the host's page and connect from there.
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(AppL10n.t.connectionNotReady)));
-      return false;
+      // A tapped favorite is an explicit request: dial once from here instead
+      // of sending the user back to the host page. A failure still lands on
+      // the host's error view with its Retry button.
+      if (!manager.hasSession(host.id)) {
+        final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: Text(AppL10n.t.connectAndOpenTitle),
+            content: Text(AppL10n.t.connectAndOpenBody(host.name)),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: Text(AppL10n.t.cancel),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: Text(AppL10n.t.continueLabel),
+              ),
+            ],
+          ),
+        );
+        if (confirmed != true || !context.mounted) return false;
+      }
+
+      final navigator = Navigator.of(context);
+      showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => const _ConnectingDialog(),
+      );
+      await Future<void>.delayed(Duration.zero);
+      try {
+        await manager.openHost(
+          host,
+          key,
+          passphrase: passphrase,
+          connect: false,
+        );
+        await manager.retry(host.id);
+      } finally {
+        navigator.pop();
+      }
+      if (!context.mounted) return false;
     }
 
     if (!context.mounted) return false;
@@ -81,6 +136,27 @@ class DocumentOpener {
       file: file,
       projectRoot: doc.projectRoot ?? '',
       controller: controller,
+    );
+  }
+}
+
+class _ConnectingDialog extends StatelessWidget {
+  const _ConnectingDialog();
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      content: Row(
+        children: [
+          const SizedBox(
+            width: 24,
+            height: 24,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+          const SizedBox(width: 16),
+          Text(AppL10n.t.connectingHost),
+        ],
+      ),
     );
   }
 }

@@ -9,6 +9,7 @@ import 'package:tinydesk/core/connection_state.dart';
 import 'package:tinydesk/data/host.dart';
 import 'package:tinydesk/data/remote_file.dart';
 import 'package:tinydesk/opencode/opencode_client.dart';
+import 'package:tinydesk/ssh/ssh_errors.dart';
 import 'package:tinydesk/ssh/tunnel_session.dart';
 
 class FakeSession implements TunnelSession {
@@ -188,13 +189,14 @@ void main() {
     await controller.disconnect();
   });
 
-  test('a session drop fails without an automatic retry', () async {
-    final session = FakeSession();
-    var opens = 0;
+  test('a session drop reconnects because it had been ready', () async {
+    final sessions = <FakeSession>[];
     final controller = ConnectionController(
       retryCooldown: Duration.zero,
+      autoReconnectDelays: const [Duration(milliseconds: 10)],
       opener: (host, key, passphrase, onUnknown, onChanged) async {
-        opens++;
+        final session = FakeSession();
+        sessions.add(session);
         return session;
       },
     );
@@ -202,13 +204,141 @@ void main() {
     await controller.connect(buildHost(), 'KEY');
     expect(controller.state.phase, ConnectionPhase.ready);
 
-    session.simulateDrop();
-    await Future<void>.delayed(const Duration(milliseconds: 50));
+    sessions.single.simulateDrop();
+    await _waitUntil(
+      () =>
+          sessions.length == 2 &&
+          controller.state.phase == ConnectionPhase.ready,
+    );
 
-    expect(controller.state.phase, ConnectionPhase.failed);
-    expect(controller.state.message, isNotNull);
-    expect(opens, 1);
+    expect(sessions, hasLength(2));
+    expect(sessions.first.isClosed, isTrue);
+    expect(controller.state.phase, ConnectionPhase.ready);
     await controller.disconnect();
+  });
+
+  test(
+    'a session drop does not retry when auto reconnect is disabled',
+    () async {
+      final session = FakeSession();
+      var opens = 0;
+      final controller = ConnectionController(
+        retryCooldown: Duration.zero,
+        autoReconnectDelays: const [],
+        opener: (host, key, passphrase, onUnknown, onChanged) async {
+          opens++;
+          return session;
+        },
+      );
+
+      await controller.connect(buildHost(), 'KEY');
+      session.simulateDrop();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      expect(controller.state.phase, ConnectionPhase.failed);
+      expect(opens, 1);
+      await controller.disconnect();
+    },
+  );
+
+  test('auto reconnect stops after the configured budget', () async {
+    var opens = 0;
+    late FakeSession first;
+    final controller = ConnectionController(
+      retryCooldown: Duration.zero,
+      autoReconnectDelays: const [
+        Duration(milliseconds: 5),
+        Duration(milliseconds: 5),
+      ],
+      opener: (host, key, passphrase, onUnknown, onChanged) async {
+        opens++;
+        if (opens == 1) {
+          first = FakeSession();
+          return first;
+        }
+        throw const NetworkUnreachable('offline');
+      },
+    );
+
+    await controller.connect(buildHost(), 'KEY');
+    first.simulateDrop();
+    await _waitUntil(() => opens == 3);
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+
+    // 1 initial dial + 2 automatic attempts, then it stops.
+    expect(opens, 3);
+    expect(controller.state.phase, ConnectionPhase.failed);
+    await controller.disconnect();
+  });
+
+  test('a server auth abort stops the reconnect chain at once', () async {
+    var opens = 0;
+    late FakeSession first;
+    final controller = ConnectionController(
+      retryCooldown: Duration.zero,
+      autoReconnectDelays: const [
+        Duration(milliseconds: 5),
+        Duration(milliseconds: 5),
+        Duration(milliseconds: 5),
+      ],
+      opener: (host, key, passphrase, onUnknown, onChanged) async {
+        opens++;
+        if (opens == 1) {
+          first = FakeSession();
+          return first;
+        }
+        throw const SshAuthAborted('rate limited');
+      },
+    );
+
+    await controller.connect(buildHost(), 'KEY');
+    first.simulateDrop();
+    await _waitUntil(() => opens == 2);
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+
+    expect(opens, 2);
+    expect(controller.state.phase, ConnectionPhase.failed);
+    await controller.disconnect();
+  });
+
+  test('a manual disconnect cancels a pending reconnect', () async {
+    final sessions = <FakeSession>[];
+    final controller = ConnectionController(
+      retryCooldown: Duration.zero,
+      autoReconnectDelays: const [Duration(milliseconds: 30)],
+      opener: (host, key, passphrase, onUnknown, onChanged) async {
+        final session = FakeSession();
+        sessions.add(session);
+        return session;
+      },
+    );
+
+    await controller.connect(buildHost(), 'KEY');
+    sessions.single.simulateDrop();
+    await controller.disconnect();
+    await Future<void>.delayed(const Duration(milliseconds: 90));
+
+    expect(sessions, hasLength(1));
+    expect(controller.state.phase, ConnectionPhase.idle);
+  });
+
+  test('resume never dials a session that never connected', () async {
+    var opens = 0;
+    final controller = ConnectionController(
+      retryCooldown: Duration.zero,
+      opener: (host, key, passphrase, onUnknown, onChanged) async {
+        opens++;
+        throw const NetworkUnreachable('offline');
+      },
+    );
+
+    await controller.connect(buildHost(), 'KEY');
+    expect(controller.state.phase, ConnectionPhase.failed);
+
+    controller.resumeIfDropped();
+    await Future<void>.delayed(const Duration(milliseconds: 40));
+    expect(opens, 1);
+    controller.dispose();
   });
 
   test(
@@ -258,12 +388,13 @@ void main() {
   });
 
   test(
-    'a keep-alive timeout fails the connection without reconnecting',
+    'a keep-alive timeout fails immediately when auto reconnect is disabled',
     () async {
       final session = _HangingKeepAliveSession();
       var opens = 0;
       final controller = ConnectionController(
         retryCooldown: Duration.zero,
+        autoReconnectDelays: const [],
         keepAliveInterval: const Duration(milliseconds: 5),
         keepAliveTimeout: const Duration(milliseconds: 10),
         opener: (host, key, passphrase, onUnknown, onChanged) async {

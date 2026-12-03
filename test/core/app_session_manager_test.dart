@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tinydesk/data/shell_session.dart';
 import 'package:tinydesk/session/app_session_manager.dart';
@@ -83,15 +84,15 @@ class _FakeSession implements TunnelSession {
 }
 
 Host _host(String id) => Host(
-      id: id,
-      name: id,
-      host: '10.0.0.2',
-      port: 22,
-      username: 'me',
-      remotePort: 49374,
-      localPort: 49375,
-      autoStartServer: false,
-    );
+  id: id,
+  name: id,
+  host: '10.0.0.2',
+  port: 22,
+  username: 'me',
+  remotePort: 49374,
+  localPort: 49375,
+  autoStartServer: false,
+);
 
 ConnectionController _controller(List<_FakeSession> sessions) {
   return ConnectionController(
@@ -108,6 +109,26 @@ AppSessionManager _manager(List<_FakeSession> sessions) {
     connectionFactory: () => _controller(sessions),
     backgroundTasks: false,
   );
+}
+
+/// Records lifecycle-driven reconnect requests instead of dialing.
+class _RecordingController extends ConnectionController {
+  _RecordingController(List<_FakeSession> sessions)
+    : super(
+        retryCooldown: Duration.zero,
+        opener: (host, key, passphrase, onUnknown, onChanged) async {
+          final session = _FakeSession();
+          sessions.add(session);
+          return session;
+        },
+      );
+
+  int resumes = 0;
+
+  @override
+  void resumeIfDropped() {
+    resumes++;
+  }
 }
 
 class _RestoreStore extends OpenSessionsStore {
@@ -227,10 +248,9 @@ void main() {
     await keyStore.save('h1', 'KEY1', null);
     await keyStore.save('h2', 'KEY2', null);
 
-    final store = _RestoreStore(const OpenSessionsSnapshot(
-      hostIds: ['h1', 'h2'],
-      activeHostId: 'h2',
-    ));
+    final store = _RestoreStore(
+      const OpenSessionsSnapshot(hostIds: ['h1', 'h2'], activeHostId: 'h2'),
+    );
     final sessions = <_FakeSession>[];
     final manager = AppSessionManager(
       connectionFactory: () => _controller(sessions),
@@ -263,7 +283,8 @@ void main() {
     expect(manager.activeHost?.id, 'h3');
   });
 
-  test('open sessions persist and restore on next launch', () async {    final sessions = <_FakeSession>[];
+  test('open sessions persist and restore on next launch', () async {
+    final sessions = <_FakeSession>[];
     final repository = HostRepository(SharedPreferencesHostStore());
     final keyStore = PrivateKeyStore();
     await repository.upsert(_host('h1'));
@@ -293,7 +314,8 @@ void main() {
     expect(second.activeHost?.id, 'h1');
   });
 
-  test('each session owns a file browser controller', () async {    final sessions = <_FakeSession>[];
+  test('each session owns a file browser controller', () async {
+    final sessions = <_FakeSession>[];
     final manager = _manager(sessions);
     addTearDown(manager.dispose);
 
@@ -377,5 +399,67 @@ void main() {
     expect(manager.handleFileBrowserBack(), isTrue);
     expect(session.fileBrowser.expanded, isFalse);
     expect(session.fileBrowser.visible, isTrue);
+  });
+
+  test(
+    'resume reconnects a host that was healthy before backgrounding',
+    () async {
+      final sessions = <_FakeSession>[];
+      final controller = _RecordingController(sessions);
+      final manager = AppSessionManager(
+        connectionFactory: () => controller,
+        backgroundTasks: false,
+      );
+      addTearDown(manager.dispose);
+
+      await manager.connect(_host('h1'), 'KEY');
+      expect(controller.state.phase, ConnectionPhase.ready);
+
+      manager.didChangeAppLifecycleState(AppLifecycleState.paused);
+      controller.state = const ConnectionSnapshot(
+        phase: ConnectionPhase.failed,
+        message: 'lost',
+      );
+      manager.didChangeAppLifecycleState(AppLifecycleState.resumed);
+
+      expect(controller.resumes, 1);
+    },
+  );
+
+  test('resume ignores a host that was already failed', () async {
+    final sessions = <_FakeSession>[];
+    final controller = _RecordingController(sessions);
+    final manager = AppSessionManager(
+      connectionFactory: () => controller,
+      backgroundTasks: false,
+    );
+    addTearDown(manager.dispose);
+
+    await manager.connect(_host('h1'), 'KEY');
+    controller.state = const ConnectionSnapshot(
+      phase: ConnectionPhase.failed,
+      message: 'lost',
+    );
+
+    manager.didChangeAppLifecycleState(AppLifecycleState.paused);
+    manager.didChangeAppLifecycleState(AppLifecycleState.resumed);
+
+    expect(controller.resumes, 0);
+  });
+
+  test('resume leaves a still-healthy host alone on a focus change', () async {
+    final sessions = <_FakeSession>[];
+    final controller = _RecordingController(sessions);
+    final manager = AppSessionManager(
+      connectionFactory: () => controller,
+      backgroundTasks: false,
+    );
+    addTearDown(manager.dispose);
+
+    await manager.connect(_host('h1'), 'KEY');
+    manager.didChangeAppLifecycleState(AppLifecycleState.inactive);
+    manager.didChangeAppLifecycleState(AppLifecycleState.resumed);
+
+    expect(controller.resumes, 0);
   });
 }
