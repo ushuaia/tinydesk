@@ -1,5 +1,7 @@
 import 'dart:convert';
+
 import '../core/app_language.dart';
+
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -10,6 +12,7 @@ import '../data/remote_file.dart';
 import '../opencode/opencode_client.dart';
 import '../data/shell_session.dart';
 import '../opencode/opencode_errors.dart';
+import 'async_cache.dart';
 import 'atomic_write.dart';
 import 'port_forward.dart';
 import 'remote_tree.dart';
@@ -33,7 +36,9 @@ class TunnelCommandException implements Exception {
   @override
   String toString() {
     final detail = stderr.trim();
-    if (detail.isEmpty) return AppL10n.t.commandFailedCode(exitCode.toString(), command);
+    if (detail.isEmpty) {
+      return AppL10n.t.commandFailedCode(exitCode.toString(), command);
+    }
     return detail;
   }
 }
@@ -101,10 +106,13 @@ class SshTunnelSession implements TunnelSession {
   final SSHClient _client;
   final LocalForward _forward;
   final OpencodeClient _opencode;
-  SftpClient? _sftp;
 
-  Future<SftpClient> get _sftpClient async =>
-      _sftp ??= await _client.sftp();
+  /// One SFTP subsystem for the whole tunnel. Concurrent directory loads must
+  /// not each open their own (the server allows 10 sessions per connection and
+  /// the extras could never be closed).
+  late final AsyncCache<SftpClient> _sftp = AsyncCache(_client.sftp);
+
+  Future<SftpClient> get _sftpClient => _sftp.value;
 
   @override
   Future<ServerStatus> probe(String baseUrl) => _opencode.probe(baseUrl);
@@ -124,17 +132,18 @@ class SshTunnelSession implements TunnelSession {
     final files = names
         .where((name) => name.filename != '.' && name.filename != '..')
         .map((name) {
-      final modifyTime = name.attr.modifyTime;
-      return RemoteFile(
-        name: name.filename,
-        path: _joinPath(resolved, name.filename),
-        isDirectory: name.attr.isDirectory,
-        size: name.attr.size,
-        modifiedAt: modifyTime == null
-            ? null
-            : DateTime.fromMillisecondsSinceEpoch(modifyTime * 1000),
-      );
-    }).toList();
+          final modifyTime = name.attr.modifyTime;
+          return RemoteFile(
+            name: name.filename,
+            path: _joinPath(resolved, name.filename),
+            isDirectory: name.attr.isDirectory,
+            size: name.attr.size,
+            modifiedAt: modifyTime == null
+                ? null
+                : DateTime.fromMillisecondsSinceEpoch(modifyTime * 1000),
+          );
+        })
+        .toList();
     files.sort((a, b) {
       if (a.isDirectory != b.isDirectory) return a.isDirectory ? -1 : 1;
       return a.name.toLowerCase().compareTo(b.name.toLowerCase());
@@ -220,7 +229,8 @@ class SshTunnelSession implements TunnelSession {
       writeFile: (target, bytes) async {
         final file = await sftp.open(
           target,
-          mode: SftpFileOpenMode.create |
+          mode:
+              SftpFileOpenMode.create |
               SftpFileOpenMode.write |
               SftpFileOpenMode.truncate,
         );
@@ -281,11 +291,7 @@ class SshTunnelSession implements TunnelSession {
     final sftp = await _sftpClient;
     final sink = destination.openWrite();
     try {
-      await sftp.download(
-        remotePath,
-        sink,
-        closeDestination: true,
-      );
+      await sftp.download(remotePath, sink, closeDestination: true);
     } catch (error) {
       try {
         await sink.close();
@@ -297,15 +303,32 @@ class SshTunnelSession implements TunnelSession {
   @override
   Future<void> get closed => _client.done;
 
+  /// How long one heartbeat probe may take before we fall back to the other
+  /// check (the controller's own timeout is larger).
+  static const _probeTimeout = Duration(seconds: 8);
+
+  /// A refused session channel (the server's `MaxSessions` is full) is not a
+  /// dead link. Only when the transport also stops answering a global request
+  /// — which needs no session slot — should the controller reconnect.
   @override
   Future<void> keepAlive() async {
-    await _client.run('true');
+    try {
+      await _client.run('true').timeout(_probeTimeout);
+    } catch (_) {
+      await _client.ping().timeout(_probeTimeout);
+    }
   }
 
   @override
   Future<void> close() async {
-    await _sftp?.close();
-    _sftp = null;
+    final pending = _sftp.pending;
+    _sftp.clear();
+    if (pending != null) {
+      try {
+        final sftp = await pending.timeout(const Duration(seconds: 2));
+        await sftp.close();
+      } catch (_) {}
+    }
     await _forward.close();
     _client.close();
   }
