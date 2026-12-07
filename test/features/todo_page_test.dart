@@ -55,6 +55,12 @@ Future<void> _dispose(WidgetTester tester) async {
   await tester.pump();
 }
 
+Future<void> _tapAddItem(WidgetTester tester, String listId) async {
+  final row = find.byKey(ValueKey('todo-list-$listId'));
+  await tester.tap(find.descendant(of: row, matching: find.byIcon(Icons.add)));
+  await tester.pumpAndSettle();
+}
+
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
@@ -83,7 +89,7 @@ void main() {
     await tester.pumpWidget(_page(fs));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byTooltip('New task'));
+    await _tapAddItem(tester, 'l1');
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).first, '买菜');
     await tester.tap(find.text('Add'));
@@ -124,7 +130,7 @@ void main() {
 
     expect(find.textContaining('Not connected'), findsOneWidget);
 
-    await tester.tap(find.byTooltip('New task'));
+    await _tapAddItem(tester, 'l1');
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).first, '离线记录');
     await tester.tap(find.text('Add'));
@@ -136,7 +142,7 @@ void main() {
     await _dispose(tester);
   });
 
-  testWidgets('switching lists filters the tasks', (tester) async {
+  testWidgets('lists and their tasks render as a tree', (tester) async {
     await _seedCache(
       TodoSnapshot(
         lists: [
@@ -152,14 +158,38 @@ void main() {
 
     await tester.pumpWidget(_page(null));
     await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('todo-list-l1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('todo-list-l2')), findsOneWidget);
     expect(find.text('工作任务'), findsOneWidget);
-    expect(find.text('生活任务'), findsNothing);
-
-    await tester.tap(find.text('生活'));
-    await tester.pumpAndSettle();
-
     expect(find.text('生活任务'), findsOneWidget);
+    await _dispose(tester);
+  });
+
+  testWidgets('a list can collapse and expand its tasks', (tester) async {
+    await _seedCache(
+      TodoSnapshot(
+        lists: [_list('l1', name: '工作')],
+        items: {'a': _item('a', title: '工作任务')},
+      ),
+    );
+
+    await tester.pumpWidget(_page(null));
+    await tester.pumpAndSettle();
+    expect(find.text('工作任务'), findsOneWidget);
+
+    final row = find.byKey(const ValueKey('todo-list-l1'));
+    await tester.tap(
+      find.descendant(of: row, matching: find.byIcon(Icons.expand_more)),
+    );
+    await tester.pumpAndSettle();
     expect(find.text('工作任务'), findsNothing);
+
+    await tester.tap(
+      find.descendant(of: row, matching: find.byIcon(Icons.chevron_right)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('工作任务'), findsOneWidget);
     await _dispose(tester);
   });
 
@@ -209,6 +239,7 @@ void main() {
     expect(find.text('To-dos · dev'), findsOneWidget);
     expect(find.byType(AppBar), findsNothing);
     expect(find.byIcon(Icons.sync), findsOneWidget);
+    expect(find.byIcon(Icons.playlist_add), findsOneWidget);
     // macOS draws the window controls at the top left; the header must not
     // add a second pair on the right.
     expect(find.byIcon(Icons.remove), findsNothing);
@@ -240,7 +271,7 @@ void main() {
       findsOneWidget,
     );
     expect(
-      find.descendant(of: header, matching: find.byIcon(Icons.add)),
+      find.descendant(of: header, matching: find.byIcon(Icons.playlist_add)),
       findsOneWidget,
     );
     await _dispose(tester);
@@ -324,13 +355,16 @@ void main() {
     await _dispose(tester);
   });
 
-  testWidgets('the list menu opens from the window header', (tester) async {
+  testWidgets('the list menu opens from the list row', (tester) async {
     await _seedCache(TodoSnapshot(lists: [_list('l1', name: '工作')]));
 
     await tester.pumpWidget(_page(null));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byIcon(Icons.more_vert));
+    final row = find.byKey(const ValueKey('todo-list-l1'));
+    await tester.tap(
+      find.descendant(of: row, matching: find.byIcon(Icons.more_vert)),
+    );
     await tester.pumpAndSettle();
 
     expect(find.text('Rename list'), findsOneWidget);
