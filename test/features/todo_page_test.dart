@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -207,7 +208,7 @@ void main() {
 
     expect(find.text('To-dos · dev'), findsOneWidget);
     expect(find.byType(AppBar), findsNothing);
-    expect(find.byTooltip('Refresh'), findsOneWidget);
+    expect(find.byIcon(Icons.sync), findsOneWidget);
     // macOS draws the window controls at the top left; the header must not
     // add a second pair on the right.
     expect(find.byIcon(Icons.remove), findsNothing);
@@ -235,13 +236,42 @@ void main() {
     final header = find.byType(FloatingWindowHeader);
     expect(header, findsOneWidget);
     expect(
-      find.descendant(of: header, matching: find.byTooltip('Refresh')),
+      find.descendant(of: header, matching: find.byIcon(Icons.sync)),
       findsOneWidget,
     );
     expect(
-      find.descendant(of: header, matching: find.byTooltip('New task')),
+      find.descendant(of: header, matching: find.byIcon(Icons.add)),
       findsOneWidget,
     );
+    await _dispose(tester);
+  });
+
+  testWidgets('floating header actions show no tooltip card on hover', (
+    tester,
+  ) async {
+    await _seedCache(TodoSnapshot(lists: [_list('l1', name: '工作')]));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TodoPage(
+            hostName: 'dev',
+            store: TodoStore(hostId: 'h1'),
+            tunnel: () => null,
+            floating: true,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await gesture.addPointer(location: Offset.zero);
+    addTearDown(gesture.removePointer);
+    await gesture.moveTo(tester.getCenter(find.byIcon(Icons.sync)));
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(find.text('Refresh'), findsNothing);
     await _dispose(tester);
   });
 }

@@ -326,7 +326,9 @@ class _TodoPageState extends State<TodoPage> {
                   onPressed: list == null ? null : () => unawaited(_addItem()),
                   icon: const Icon(Icons.add),
                   iconSize: 20,
-                  tooltip: AppL10n.t.todoNewItem,
+                  // No Material tooltip: on macOS its card reads as a stray
+                  // grey block over the window header (see 569e34c).
+                  tooltip: '',
                   style: _compactIconStyle,
                 ),
                 ..._actions(context, list, compact: true),
@@ -391,12 +393,12 @@ class _TodoPageState extends State<TodoPage> {
         onPressed: _requestSync,
         icon: const Icon(Icons.sync),
         iconSize: 20,
-        tooltip: AppL10n.t.refresh,
+        tooltip: compact ? '' : AppL10n.t.refresh,
         style: style,
       ),
       if (list != null)
         PopupMenuButton<String>(
-          tooltip: AppL10n.t.more,
+          tooltip: compact ? '' : AppL10n.t.more,
           iconSize: compact ? 20 : null,
           padding: compact ? EdgeInsets.zero : const EdgeInsets.all(8),
           style: style,
