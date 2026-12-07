@@ -1,9 +1,6 @@
 import 'package:flutter/material.dart';
 
-
 import '../../core/app_language.dart';
-
-
 
 /// Shared 40px dark header for the floating terminal and file browser
 /// windows: a status dot or icon, the title, and minimize/close buttons on
@@ -20,6 +17,7 @@ class FloatingWindowHeader extends StatelessWidget {
     this.accentColor,
     this.leadingIcon,
     this.leadingInset = 0,
+    this.actions = const [],
   });
 
   static const height = 40.0;
@@ -39,6 +37,10 @@ class FloatingWindowHeader extends StatelessWidget {
 
   /// Static leading icon (file browser); used when [accentColor] is null.
   final IconData? leadingIcon;
+
+  /// Page actions shown at the right end of the header row, before the window
+  /// buttons. Keeps a page's toolbar on the title row instead of a second row.
+  final List<Widget> actions;
 
   @override
   Widget build(BuildContext context) {
@@ -78,6 +80,7 @@ class FloatingWindowHeader extends StatelessWidget {
               ),
             ),
           ),
+          ...actions,
           if (onReconnect != null)
             _HeaderButton(
               icon: Icons.refresh,

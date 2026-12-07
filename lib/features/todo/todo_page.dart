@@ -314,7 +314,6 @@ class _TodoPageState extends State<TodoPage> {
           );
 
     if (widget.floating) {
-      final scheme = Theme.of(context).colorScheme;
       return Material(
         child: Column(
           children: [
@@ -322,31 +321,17 @@ class _TodoPageState extends State<TodoPage> {
               leadingInset: Platform.isMacOS ? 88 : 0,
               leadingIcon: Icons.checklist,
               title: '${AppL10n.t.todoTitle} · ${widget.hostName}',
-            ),
-            Container(
-              height: 44,
-              decoration: BoxDecoration(
-                color: scheme.surface,
-                border: Border(
-                  bottom: BorderSide(color: scheme.outlineVariant, width: 0.5),
+              actions: [
+                IconButton(
+                  onPressed: list == null ? null : () => unawaited(_addItem()),
+                  icon: const Icon(Icons.add),
+                  iconSize: 20,
+                  tooltip: AppL10n.t.todoNewItem,
+                  style: _compactIconStyle,
                 ),
-              ),
-              child: Row(
-                children: [
-                  const Spacer(),
-                  IconButton(
-                    onPressed: list == null
-                        ? null
-                        : () => unawaited(_addItem()),
-                    icon: const Icon(Icons.add),
-                    iconSize: 20,
-                    tooltip: AppL10n.t.todoNewItem,
-                    style: _compactIconStyle,
-                  ),
-                  ..._actions(context, list, compact: true),
-                  const SizedBox(width: 8),
-                ],
-              ),
+                ..._actions(context, list, compact: true),
+                const SizedBox(width: 6),
+              ],
             ),
             Expanded(child: body),
           ],

@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tinydesk/data/todo_models.dart';
 import 'package:tinydesk/data/todo_store.dart';
 import 'package:tinydesk/features/todo/todo_page.dart';
+import 'package:tinydesk/features/workspace/floating_window_header.dart';
 
 import '../support/fake_remote_fs.dart';
 
@@ -211,6 +212,36 @@ void main() {
     // add a second pair on the right.
     expect(find.byIcon(Icons.remove), findsNothing);
     expect(find.byIcon(Icons.close), findsNothing);
+    await _dispose(tester);
+  });
+
+  testWidgets('floating actions live in the window header row', (tester) async {
+    await _seedCache(TodoSnapshot(lists: [_list('l1', name: '工作')]));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TodoPage(
+            hostName: 'dev',
+            store: TodoStore(hostId: 'h1'),
+            tunnel: () => null,
+            floating: true,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final header = find.byType(FloatingWindowHeader);
+    expect(header, findsOneWidget);
+    expect(
+      find.descendant(of: header, matching: find.byTooltip('Refresh')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: header, matching: find.byTooltip('New task')),
+      findsOneWidget,
+    );
     await _dispose(tester);
   });
 }
