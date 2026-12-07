@@ -400,5 +400,6 @@
   "todoOffline": "未连接——改动会在连接恢复后同步",
   "todoSynced": "已同步",
   "todoSyncFailed": "同步失败",
-  "todoPending": "待同步"
+  "todoPending": "待同步",
+  "todoLocalOnly": "本机待办只保存在这台设备；要跨设备同步，请在「台式机」等远程主机下创建待办。"
 }

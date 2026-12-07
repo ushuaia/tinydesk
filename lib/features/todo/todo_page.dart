@@ -16,10 +16,15 @@ class TodoPage extends StatefulWidget {
     required this.hostName,
     required this.store,
     required this.tunnel,
+    this.localOnly = false,
   });
 
   final String hostName;
   final TodoStore store;
+
+  /// The app's own machine ("本机"): its folder is not reachable from other
+  /// devices, so the page explains that these tasks do not travel.
+  final bool localOnly;
 
   /// The host's current tunnel, or null while it is not connected. Resolved
   /// on every operation so an automatic reconnect never leaves the page on a
@@ -331,9 +336,16 @@ class _TodoPageState extends State<TodoPage> {
       ),
       body: !_loaded
           ? const Center(child: CircularProgressIndicator())
-          : _snapshot.activeLists.isEmpty
-          ? _emptyState()
-          : _listsBody(list),
+          : Column(
+              children: [
+                if (widget.localOnly) _localOnlyBanner(context),
+                Expanded(
+                  child: _snapshot.activeLists.isEmpty
+                      ? _emptyState()
+                      : _listsBody(list),
+                ),
+              ],
+            ),
       floatingActionButton: list == null
           ? null
           : FloatingActionButton(
@@ -341,6 +353,27 @@ class _TodoPageState extends State<TodoPage> {
               onPressed: () => unawaited(_addItem()),
               child: const Icon(Icons.add),
             ),
+    );
+  }
+
+  Widget _localOnlyBanner(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      width: double.infinity,
+      color: scheme.surfaceContainerHighest,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      child: Row(
+        children: [
+          Icon(Icons.info_outline, size: 18, color: scheme.onSurfaceVariant),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              AppL10n.t.todoLocalOnly,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+        ],
+      ),
     );
   }
 

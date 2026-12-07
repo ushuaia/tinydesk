@@ -2455,6 +2455,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Pending sync'**
   String get todoPending;
+
+  /// No description provided for @todoLocalOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Local to-dos stay on this device. Use a remote host (e.g. your desktop) to share them across devices.'**
+  String get todoLocalOnly;
 }
 
 class _AppLocalizationsDelegate

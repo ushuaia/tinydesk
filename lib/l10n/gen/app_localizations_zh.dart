@@ -1309,4 +1309,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get todoPending => '待同步';
+
+  @override
+  String get todoLocalOnly => '本机待办只保存在这台设备；要跨设备同步，请在「台式机」等远程主机下创建待办。';
 }

@@ -203,6 +203,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
           hostName: session.host.name,
           store: TodoStore(hostId: session.host.id),
           tunnel: () => session.connection.session,
+          localOnly: session.host.isLocal,
         ),
       ),
     );

@@ -39,11 +39,12 @@ Future<TodoSnapshot> _seedCache(TodoSnapshot snapshot) async {
   return snapshot;
 }
 
-Widget _page(FakeRemoteFs? fs) => MaterialApp(
+Widget _page(FakeRemoteFs? fs, {bool localOnly = false}) => MaterialApp(
   home: TodoPage(
     hostName: 'dev',
     store: TodoStore(hostId: 'h1'),
     tunnel: () => fs,
+    localOnly: localOnly,
   ),
 );
 
@@ -157,6 +158,30 @@ void main() {
 
     expect(find.text('生活任务'), findsOneWidget);
     expect(find.text('工作任务'), findsNothing);
+    await _dispose(tester);
+  });
+
+  testWidgets('a local host explains that its tasks stay on this device', (
+    tester,
+  ) async {
+    await _seedCache(TodoSnapshot(lists: [_list('l1', name: '工作')]));
+
+    await tester.pumpWidget(_page(null, localOnly: true));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('stay on this device'), findsOneWidget);
+    await _dispose(tester);
+  });
+
+  testWidgets('a remote host does not show the local-only hint', (
+    tester,
+  ) async {
+    await _seedCache(TodoSnapshot(lists: [_list('l1', name: '工作')]));
+
+    await tester.pumpWidget(_page(null));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('stay on this device'), findsNothing);
     await _dispose(tester);
   });
 }

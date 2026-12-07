@@ -1367,4 +1367,8 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get todoPending => 'Pending sync';
+
+  @override
+  String get todoLocalOnly =>
+      'Local to-dos stay on this device. Use a remote host (e.g. your desktop) to share them across devices.';
 }

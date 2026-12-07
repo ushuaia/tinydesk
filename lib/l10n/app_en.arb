@@ -812,5 +812,6 @@
   "todoOffline": "Not connected — changes sync when the connection returns",
   "todoSynced": "Synced",
   "todoSyncFailed": "Sync failed",
-  "todoPending": "Pending sync"
+  "todoPending": "Pending sync",
+  "todoLocalOnly": "Local to-dos stay on this device. Use a remote host (e.g. your desktop) to share them across devices."
 }
