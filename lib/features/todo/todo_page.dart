@@ -20,8 +20,6 @@ class TodoPage extends StatefulWidget {
     required this.tunnel,
     this.localOnly = false,
     this.floating = false,
-    this.onMinimize,
-    this.onClose,
   });
 
   final String hostName;
@@ -34,10 +32,6 @@ class TodoPage extends StatefulWidget {
   /// Rendered inside the floating window: the host supplies the window header,
   /// so no Scaffold/AppBar is drawn here.
   final bool floating;
-
-  /// Floating-window chrome: collapse to the ball / close the window.
-  final VoidCallback? onMinimize;
-  final VoidCallback? onClose;
 
   /// The host's current tunnel, or null while it is not connected. Resolved
   /// on every operation so an automatic reconnect never leaves the page on a
@@ -328,8 +322,6 @@ class _TodoPageState extends State<TodoPage> {
               leadingInset: Platform.isMacOS ? 88 : 0,
               leadingIcon: Icons.checklist,
               title: '${AppL10n.t.todoTitle} · ${widget.hostName}',
-              onMinimize: widget.onMinimize,
-              onClose: widget.onClose,
             ),
             Container(
               height: 44,

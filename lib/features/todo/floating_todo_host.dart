@@ -168,8 +168,6 @@ class _FloatingTodoHostState extends State<FloatingTodoHost>
       tunnel: () => session.connection.session,
       localOnly: session.host.isLocal,
       floating: true,
-      onMinimize: session.todo.minimize,
-      onClose: session.todo.close,
     );
   }
 

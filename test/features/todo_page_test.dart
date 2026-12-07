@@ -207,39 +207,10 @@ void main() {
     expect(find.text('To-dos · dev'), findsOneWidget);
     expect(find.byType(AppBar), findsNothing);
     expect(find.byTooltip('Refresh'), findsOneWidget);
+    // macOS draws the window controls at the top left; the header must not
+    // add a second pair on the right.
+    expect(find.byIcon(Icons.remove), findsNothing);
+    expect(find.byIcon(Icons.close), findsNothing);
     await _dispose(tester);
   });
-
-  testWidgets(
-    'the floating header exposes working minimize and close buttons',
-    (tester) async {
-      await _seedCache(TodoSnapshot(lists: [_list('l1', name: '工作')]));
-      var minimized = 0;
-      var closed = 0;
-
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: TodoPage(
-              hostName: 'dev',
-              store: TodoStore(hostId: 'h1'),
-              tunnel: () => null,
-              floating: true,
-              onMinimize: () => minimized++,
-              onClose: () => closed++,
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.byIcon(Icons.remove));
-      await tester.tap(find.byIcon(Icons.close));
-      await tester.pump();
-
-      expect(minimized, 1);
-      expect(closed, 1);
-      await _dispose(tester);
-    },
-  );
 }
