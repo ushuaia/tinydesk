@@ -300,6 +300,7 @@ class _TodoPageState extends State<TodoPage> {
           );
 
     if (widget.floating) {
+      final scheme = Theme.of(context).colorScheme;
       return Material(
         child: Column(
           children: [
@@ -307,7 +308,23 @@ class _TodoPageState extends State<TodoPage> {
               leadingInset: Platform.isMacOS ? 88 : 0,
               leadingIcon: Icons.checklist,
               title: '${AppL10n.t.todoTitle} · ${widget.hostName}',
-              actions: [..._actions(compact: true), const SizedBox(width: 6)],
+            ),
+            Container(
+              key: const ValueKey('todo-toolbar'),
+              height: 44,
+              decoration: BoxDecoration(
+                color: scheme.surface,
+                border: Border(
+                  bottom: BorderSide(color: scheme.outlineVariant, width: 0.5),
+                ),
+              ),
+              child: Row(
+                children: [
+                  const Spacer(),
+                  ..._actions(compact: true),
+                  const SizedBox(width: 8),
+                ],
+              ),
             ),
             Expanded(child: body),
           ],

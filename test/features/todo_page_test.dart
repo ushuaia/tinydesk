@@ -247,7 +247,7 @@ void main() {
     await _dispose(tester);
   });
 
-  testWidgets('floating actions live in the window header row', (tester) async {
+  testWidgets('the toolbar sits under the window header', (tester) async {
     await _seedCache(TodoSnapshot(lists: [_list('l1', name: '工作')]));
 
     await tester.pumpWidget(
@@ -265,13 +265,20 @@ void main() {
     await tester.pumpAndSettle();
 
     final header = find.byType(FloatingWindowHeader);
+    final toolbar = find.byKey(const ValueKey('todo-toolbar'));
     expect(header, findsOneWidget);
+    expect(toolbar, findsOneWidget);
+    // The header keeps only the title; the actions live in their own row.
     expect(
-      find.descendant(of: header, matching: find.byIcon(Icons.sync)),
+      find.descendant(of: header, matching: find.byIcon(Icons.playlist_add)),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: toolbar, matching: find.byIcon(Icons.playlist_add)),
       findsOneWidget,
     );
     expect(
-      find.descendant(of: header, matching: find.byIcon(Icons.playlist_add)),
+      find.descendant(of: toolbar, matching: find.byIcon(Icons.sync)),
       findsOneWidget,
     );
     await _dispose(tester);
