@@ -1,0 +1,162 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:tinydesk/data/todo_models.dart';
+import 'package:tinydesk/data/todo_store.dart';
+import 'package:tinydesk/features/todo/todo_page.dart';
+
+import '../support/fake_remote_fs.dart';
+
+const _root = '/home/test/.tinydesk/todolist';
+
+TodoItem _item(
+  String id, {
+  String listId = 'l1',
+  String title = 'task',
+  bool done = false,
+  String updatedAt = '2026-12-01T10:00:00Z',
+}) {
+  return TodoItem(
+    id: id,
+    listId: listId,
+    title: title,
+    done: done,
+    createdAt: DateTime.parse('2026-12-01T00:00:00Z'),
+    updatedAt: DateTime.parse(updatedAt),
+  );
+}
+
+TodoList _list(String id, {String name = 'list'}) => TodoList(
+  id: id,
+  name: name,
+  updatedAt: DateTime.parse('2026-12-01T10:00:00Z'),
+);
+
+Future<TodoSnapshot> _seedCache(TodoSnapshot snapshot) async {
+  await TodoStore(hostId: 'h1').saveCache(snapshot);
+  return snapshot;
+}
+
+Widget _page(FakeRemoteFs? fs) => MaterialApp(
+  home: TodoPage(
+    hostName: 'dev',
+    store: TodoStore(hostId: 'h1'),
+    tunnel: () => fs,
+  ),
+);
+
+Future<void> _dispose(WidgetTester tester) async {
+  await tester.pumpWidget(const SizedBox());
+  await tester.pump();
+}
+
+void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
+  testWidgets('shows tasks cached on the device', (tester) async {
+    await _seedCache(
+      TodoSnapshot(
+        lists: [_list('l1', name: '工作')],
+        items: {'a': _item('a', title: '写方案')},
+      ),
+    );
+
+    await tester.pumpWidget(_page(null));
+    await tester.pumpAndSettle();
+
+    expect(find.text('写方案'), findsOneWidget);
+    expect(find.text('工作'), findsOneWidget);
+    await _dispose(tester);
+  });
+
+  testWidgets('adding a task writes a file on the host', (tester) async {
+    await _seedCache(TodoSnapshot(lists: [_list('l1', name: '工作')]));
+    final fs = FakeRemoteFs();
+
+    await tester.pumpWidget(_page(fs));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('New task'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, '买菜');
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('买菜'), findsOneWidget);
+    final written = fs.files.entries.where(
+      (entry) => entry.key.startsWith('$_root/items/'),
+    );
+    expect(written, isNotEmpty);
+    expect(written.single.value, contains('买菜'));
+    await _dispose(tester);
+  });
+
+  testWidgets('ticking a task pushes done to the host', (tester) async {
+    final item = _item('a', title: '跑步');
+    await _seedCache(TodoSnapshot(lists: [_list('l1')], items: {'a': item}));
+    final fs = FakeRemoteFs();
+    fs.put('$_root/lists.json', '{"version":1,"lists":[]}');
+    fs.put('$_root/items/a.json', jsonEncode(item.toJson()));
+
+    await tester.pumpWidget(_page(fs));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byType(Checkbox).first);
+    await tester.pumpAndSettle();
+
+    final raw = fs.files['$_root/items/a.json']!;
+    expect(raw, contains('"done":true'));
+    await _dispose(tester);
+  });
+
+  testWidgets('offline still allows editing and shows a hint', (tester) async {
+    await _seedCache(TodoSnapshot(lists: [_list('l1', name: '工作')]));
+
+    await tester.pumpWidget(_page(null));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Not connected'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('New task'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, '离线记录');
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('离线记录'), findsOneWidget);
+    final cached = await TodoStore(hostId: 'h1').loadCache();
+    expect(cached.items.values.single.title, '离线记录');
+    await _dispose(tester);
+  });
+
+  testWidgets('switching lists filters the tasks', (tester) async {
+    await _seedCache(
+      TodoSnapshot(
+        lists: [
+          _list('l1', name: '工作'),
+          _list('l2', name: '生活'),
+        ],
+        items: {
+          'a': _item('a', title: '工作任务'),
+          'b': _item('b', listId: 'l2', title: '生活任务'),
+        },
+      ),
+    );
+
+    await tester.pumpWidget(_page(null));
+    await tester.pumpAndSettle();
+    expect(find.text('工作任务'), findsOneWidget);
+    expect(find.text('生活任务'), findsNothing);
+
+    await tester.tap(find.text('生活'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('生活任务'), findsOneWidget);
+    expect(find.text('工作任务'), findsNothing);
+    await _dispose(tester);
+  });
+}

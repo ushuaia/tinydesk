@@ -1246,4 +1246,67 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get renameTerminalSave => '保存';
+
+  @override
+  String get todoTitle => '待办';
+
+  @override
+  String get todoNewItem => '新增待办';
+
+  @override
+  String get todoItemTitle => '标题';
+
+  @override
+  String get todoItemNote => '备注（可选）';
+
+  @override
+  String get todoDueDate => '到期日';
+
+  @override
+  String get todoClearDue => '清除到期日';
+
+  @override
+  String get todoAdd => '添加';
+
+  @override
+  String get todoEditItem => '编辑待办';
+
+  @override
+  String get todoNewList => '新建清单';
+
+  @override
+  String get todoListName => '清单名称';
+
+  @override
+  String get todoDeleteItemTitle => '删除待办？';
+
+  @override
+  String get todoDeleteItemBody => '该待办将从所有设备移除。';
+
+  @override
+  String get todoDeleteListTitle => '删除清单？';
+
+  @override
+  String get todoDeleteListBody => '清单及其待办将从所有设备移除。';
+
+  @override
+  String get todoRenameList => '重命名清单';
+
+  @override
+  String get todoEmpty => '暂无待办';
+
+  @override
+  String get todoNoLists => '先创建一个清单';
+
+  @override
+  String get todoOffline => '未连接——改动会在连接恢复后同步';
+
+  @override
+  String get todoSynced => '已同步';
+
+  @override
+  String get todoSyncFailed => '同步失败';
+
+  @override
+  String get todoPending => '待同步';
 }

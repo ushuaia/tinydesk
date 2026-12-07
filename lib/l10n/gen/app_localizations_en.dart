@@ -1302,4 +1302,69 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get renameTerminalSave => 'Save';
+
+  @override
+  String get todoTitle => 'To-dos';
+
+  @override
+  String get todoNewItem => 'New task';
+
+  @override
+  String get todoItemTitle => 'Title';
+
+  @override
+  String get todoItemNote => 'Note (optional)';
+
+  @override
+  String get todoDueDate => 'Due date';
+
+  @override
+  String get todoClearDue => 'Clear due date';
+
+  @override
+  String get todoAdd => 'Add';
+
+  @override
+  String get todoEditItem => 'Edit task';
+
+  @override
+  String get todoNewList => 'New list';
+
+  @override
+  String get todoListName => 'List name';
+
+  @override
+  String get todoDeleteItemTitle => 'Delete task?';
+
+  @override
+  String get todoDeleteItemBody => 'The task is removed from every device.';
+
+  @override
+  String get todoDeleteListTitle => 'Delete list?';
+
+  @override
+  String get todoDeleteListBody =>
+      'The list and its tasks are removed from every device.';
+
+  @override
+  String get todoRenameList => 'Rename list';
+
+  @override
+  String get todoEmpty => 'No tasks yet';
+
+  @override
+  String get todoNoLists => 'Create a list to get started';
+
+  @override
+  String get todoOffline =>
+      'Not connected — changes sync when the connection returns';
+
+  @override
+  String get todoSynced => 'Synced';
+
+  @override
+  String get todoSyncFailed => 'Sync failed';
+
+  @override
+  String get todoPending => 'Pending sync';
 }

@@ -23,6 +23,8 @@ import '../../platform/web_data.dart';
 import '../connect/connect_page.dart';
 import '../documents/document_opener.dart';
 import '../documents/favorites_page.dart';
+import '../todo/todo_page.dart';
+import '../../data/todo_store.dart';
 import '../hosts/host_list_screen.dart';
 import 'opencode_upgrade_dialog.dart';
 import 'session_cycle.dart';
@@ -192,6 +194,20 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     );
   }
 
+  /// Opens this host's todo page. Data lives in the host's
+  /// `$HOME/.tinydesk/todolist/`, so every device sees the same lists.
+  Future<void> _openTodo(HostSession session) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => TodoPage(
+          hostName: session.host.name,
+          store: TodoStore(hostId: session.host.id),
+          tunnel: () => session.connection.session,
+        ),
+      ),
+    );
+  }
+
   /// The embedded host list is the session launcher (Chrome-style "new tab"
   /// page): picking a host opens or activates its session and switches the
   /// content area back to the session views.
@@ -260,6 +276,14 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         );
       },
       onDocuments: () => unawaited(_openFavorites()),
+      onTodo: () {
+        if (active == null) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(AppL10n.t.noOpenSessions)));
+          return;
+        }
+        unawaited(_openTodo(active));
+      },
       onUpgrade: () => unawaited(_openUpgrade()),
       onTerminal: () {
         if (active == null) {

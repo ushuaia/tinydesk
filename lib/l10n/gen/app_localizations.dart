@@ -2329,6 +2329,132 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Save'**
   String get renameTerminalSave;
+
+  /// No description provided for @todoTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'To-dos'**
+  String get todoTitle;
+
+  /// No description provided for @todoNewItem.
+  ///
+  /// In en, this message translates to:
+  /// **'New task'**
+  String get todoNewItem;
+
+  /// No description provided for @todoItemTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Title'**
+  String get todoItemTitle;
+
+  /// No description provided for @todoItemNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Note (optional)'**
+  String get todoItemNote;
+
+  /// No description provided for @todoDueDate.
+  ///
+  /// In en, this message translates to:
+  /// **'Due date'**
+  String get todoDueDate;
+
+  /// No description provided for @todoClearDue.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear due date'**
+  String get todoClearDue;
+
+  /// No description provided for @todoAdd.
+  ///
+  /// In en, this message translates to:
+  /// **'Add'**
+  String get todoAdd;
+
+  /// No description provided for @todoEditItem.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit task'**
+  String get todoEditItem;
+
+  /// No description provided for @todoNewList.
+  ///
+  /// In en, this message translates to:
+  /// **'New list'**
+  String get todoNewList;
+
+  /// No description provided for @todoListName.
+  ///
+  /// In en, this message translates to:
+  /// **'List name'**
+  String get todoListName;
+
+  /// No description provided for @todoDeleteItemTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete task?'**
+  String get todoDeleteItemTitle;
+
+  /// No description provided for @todoDeleteItemBody.
+  ///
+  /// In en, this message translates to:
+  /// **'The task is removed from every device.'**
+  String get todoDeleteItemBody;
+
+  /// No description provided for @todoDeleteListTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete list?'**
+  String get todoDeleteListTitle;
+
+  /// No description provided for @todoDeleteListBody.
+  ///
+  /// In en, this message translates to:
+  /// **'The list and its tasks are removed from every device.'**
+  String get todoDeleteListBody;
+
+  /// No description provided for @todoRenameList.
+  ///
+  /// In en, this message translates to:
+  /// **'Rename list'**
+  String get todoRenameList;
+
+  /// No description provided for @todoEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No tasks yet'**
+  String get todoEmpty;
+
+  /// No description provided for @todoNoLists.
+  ///
+  /// In en, this message translates to:
+  /// **'Create a list to get started'**
+  String get todoNoLists;
+
+  /// No description provided for @todoOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'Not connected — changes sync when the connection returns'**
+  String get todoOffline;
+
+  /// No description provided for @todoSynced.
+  ///
+  /// In en, this message translates to:
+  /// **'Synced'**
+  String get todoSynced;
+
+  /// No description provided for @todoSyncFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Sync failed'**
+  String get todoSyncFailed;
+
+  /// No description provided for @todoPending.
+  ///
+  /// In en, this message translates to:
+  /// **'Pending sync'**
+  String get todoPending;
 }
 
 class _AppLocalizationsDelegate
