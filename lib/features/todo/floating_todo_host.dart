@@ -10,6 +10,7 @@ import '../../data/todo_store.dart';
 import '../../session/app_session_manager.dart';
 import '../../session/host_session.dart';
 import '../../session/todo_controller.dart';
+import '../workspace/floating_window_navigator.dart';
 import 'todo_page.dart';
 
 const _ballSize = 56.0;
@@ -161,13 +162,16 @@ class _FloatingTodoHostState extends State<FloatingTodoHost>
 
   Widget _buildWindow(HostSession session) {
     final key = _pageKeys.putIfAbsent(session.host.id, GlobalKey.new);
-    return TodoPage(
-      key: key,
-      hostName: session.host.name,
-      store: TodoStore(hostId: session.host.id),
-      tunnel: () => session.connection.session,
-      localOnly: session.host.isLocal,
-      floating: true,
+    return FloatingWindowNavigator(
+      pageKey: ValueKey('floating-todo-${session.host.id}'),
+      child: TodoPage(
+        key: key,
+        hostName: session.host.name,
+        store: TodoStore(hostId: session.host.id),
+        tunnel: () => session.connection.session,
+        localOnly: session.host.isLocal,
+        floating: true,
+      ),
     );
   }
 

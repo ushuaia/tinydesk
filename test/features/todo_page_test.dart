@@ -300,4 +300,41 @@ void main() {
     expect(tester.getSize(titleFinder).width, greaterThan(150));
     await _dispose(tester);
   });
+
+  testWidgets('the item menu opens when its button is tapped', (tester) async {
+    await _seedCache(
+      TodoSnapshot(
+        lists: [_list('l1', name: '工作')],
+        items: {'a': _item('a', title: '写方案')},
+      ),
+    );
+
+    await tester.pumpWidget(_page(null));
+    await tester.pumpAndSettle();
+
+    final itemRow = find.byKey(const ValueKey('todo-item-a'));
+    expect(find.text('写方案'), findsOneWidget);
+    await tester.tap(
+      find.descendant(of: itemRow, matching: find.byIcon(Icons.more_vert)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Edit task'), findsOneWidget);
+    expect(find.text('Delete'), findsOneWidget);
+    await _dispose(tester);
+  });
+
+  testWidgets('the list menu opens from the window header', (tester) async {
+    await _seedCache(TodoSnapshot(lists: [_list('l1', name: '工作')]));
+
+    await tester.pumpWidget(_page(null));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.more_vert));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Rename list'), findsOneWidget);
+    expect(find.text('Delete'), findsOneWidget);
+    await _dispose(tester);
+  });
 }
