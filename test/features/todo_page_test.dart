@@ -184,4 +184,29 @@ void main() {
     expect(find.textContaining('stay on this device'), findsNothing);
     await _dispose(tester);
   });
+
+  testWidgets('floating mode uses the window header instead of an AppBar', (
+    tester,
+  ) async {
+    await _seedCache(TodoSnapshot(lists: [_list('l1', name: '工作')]));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TodoPage(
+            hostName: 'dev',
+            store: TodoStore(hostId: 'h1'),
+            tunnel: () => null,
+            floating: true,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('To-dos · dev'), findsOneWidget);
+    expect(find.byType(AppBar), findsNothing);
+    expect(find.byTooltip('Refresh'), findsOneWidget);
+    await _dispose(tester);
+  });
 }

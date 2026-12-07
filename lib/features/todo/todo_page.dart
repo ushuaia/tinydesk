@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 
@@ -6,6 +7,7 @@ import '../../core/app_language.dart';
 import '../../data/todo_models.dart';
 import '../../data/todo_store.dart';
 import '../../ssh/tunnel_session.dart';
+import '../workspace/floating_window_header.dart';
 
 /// Per-host todo page. Data lives in the host's
 /// `$HOME/.tinydesk/todolist/` folder so every device that connects to the
@@ -17,6 +19,7 @@ class TodoPage extends StatefulWidget {
     required this.store,
     required this.tunnel,
     this.localOnly = false,
+    this.floating = false,
   });
 
   final String hostName;
@@ -25,6 +28,10 @@ class TodoPage extends StatefulWidget {
   /// The app's own machine ("本机"): its folder is not reachable from other
   /// devices, so the page explains that these tasks do not travel.
   final bool localOnly;
+
+  /// Rendered inside the floating window: the host supplies the window header,
+  /// so no Scaffold/AppBar is drawn here.
+  final bool floating;
 
   /// The host's current tunnel, or null while it is not connected. Resolved
   /// on every operation so an automatic reconnect never leaves the page on a
@@ -293,6 +300,58 @@ class _TodoPageState extends State<TodoPage> {
   @override
   Widget build(BuildContext context) {
     final list = _activeList;
+    final body = !_loaded
+        ? const Center(child: CircularProgressIndicator())
+        : Column(
+            children: [
+              if (widget.localOnly) _localOnlyBanner(context),
+              Expanded(
+                child: _snapshot.activeLists.isEmpty
+                    ? _emptyState()
+                    : _listsBody(list),
+              ),
+            ],
+          );
+
+    if (widget.floating) {
+      final scheme = Theme.of(context).colorScheme;
+      return Material(
+        child: Column(
+          children: [
+            FloatingWindowHeader(
+              leadingInset: Platform.isMacOS ? 88 : 0,
+              leadingIcon: Icons.checklist,
+              title: '${AppL10n.t.todoTitle} · ${widget.hostName}',
+            ),
+            Container(
+              height: 44,
+              decoration: BoxDecoration(
+                color: scheme.surface,
+                border: Border(
+                  bottom: BorderSide(color: scheme.outlineVariant, width: 0.5),
+                ),
+              ),
+              child: Row(
+                children: [
+                  const Spacer(),
+                  IconButton(
+                    onPressed: list == null
+                        ? null
+                        : () => unawaited(_addItem()),
+                    icon: const Icon(Icons.add),
+                    iconSize: 20,
+                    tooltip: AppL10n.t.todoNewItem,
+                  ),
+                  ..._actions(context, list),
+                ],
+              ),
+            ),
+            Expanded(child: body),
+          ],
+        ),
+      );
+    }
+
     return Scaffold(
       appBar: AppBar(
         title: Column(
@@ -311,41 +370,9 @@ class _TodoPageState extends State<TodoPage> {
               ),
           ],
         ),
-        actions: [
-          IconButton(
-            onPressed: _requestSync,
-            icon: const Icon(Icons.sync),
-            tooltip: AppL10n.t.refresh,
-          ),
-          if (list != null)
-            PopupMenuButton<String>(
-              tooltip: AppL10n.t.more,
-              onSelected: (value) {
-                if (value == 'rename') unawaited(_renameList(list));
-                if (value == 'delete') unawaited(_deleteList(list));
-              },
-              itemBuilder: (_) => [
-                PopupMenuItem(
-                  value: 'rename',
-                  child: Text(AppL10n.t.todoRenameList),
-                ),
-                PopupMenuItem(value: 'delete', child: Text(AppL10n.t.delete)),
-              ],
-            ),
-        ],
+        actions: [..._actions(context, list), const SizedBox(width: 4)],
       ),
-      body: !_loaded
-          ? const Center(child: CircularProgressIndicator())
-          : Column(
-              children: [
-                if (widget.localOnly) _localOnlyBanner(context),
-                Expanded(
-                  child: _snapshot.activeLists.isEmpty
-                      ? _emptyState()
-                      : _listsBody(list),
-                ),
-              ],
-            ),
+      body: body,
       floatingActionButton: list == null
           ? null
           : FloatingActionButton(
@@ -354,6 +381,32 @@ class _TodoPageState extends State<TodoPage> {
               child: const Icon(Icons.add),
             ),
     );
+  }
+
+  List<Widget> _actions(BuildContext context, TodoList? list) {
+    return [
+      IconButton(
+        onPressed: _requestSync,
+        icon: const Icon(Icons.sync),
+        iconSize: 20,
+        tooltip: AppL10n.t.refresh,
+      ),
+      if (list != null)
+        PopupMenuButton<String>(
+          tooltip: AppL10n.t.more,
+          onSelected: (value) {
+            if (value == 'rename') unawaited(_renameList(list));
+            if (value == 'delete') unawaited(_deleteList(list));
+          },
+          itemBuilder: (_) => [
+            PopupMenuItem(
+              value: 'rename',
+              child: Text(AppL10n.t.todoRenameList),
+            ),
+            PopupMenuItem(value: 'delete', child: Text(AppL10n.t.delete)),
+          ],
+        ),
+    ];
   }
 
   Widget _localOnlyBanner(BuildContext context) {

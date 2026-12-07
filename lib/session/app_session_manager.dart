@@ -14,6 +14,7 @@ import '../platform/background_task.dart';
 import '../core/connection_controller.dart';
 import '../core/connection_state.dart';
 import 'host_session.dart';
+import 'todo_controller.dart';
 import 'window_chrome.dart';
 
 /// App-scoped owner of every open host session.
@@ -107,13 +108,30 @@ class AppSessionManager extends ChangeNotifier with WidgetsBindingObserver {
   FileBrowserController? fileBrowserOf(String hostId) =>
       _sessions[hostId]?.fileBrowser;
 
+  /// The active host's floating To-dos window.
+  TodoController? get todo => activeSession?.todo;
+
+  TodoController? todoOf(String hostId) => _sessions[hostId]?.todo;
+
   /// Shows the floating file browser for the active host and collapses the
   /// terminal window: both are full-screen overlays, so only one stays open.
   void showFileBrowser() {
     final session = activeSession;
     if (session == null) return;
     session.terminal.minimize();
+    session.todo.minimize();
     session.fileBrowser.show();
+  }
+
+  /// Shows the floating To-dos window for the active host. Only one of the
+  /// full-screen overlays stays expanded at a time.
+  void showTodo() {
+    final session = activeSession;
+    if (session == null) return;
+    session.terminal.minimize();
+    session.fileBrowser.minimize();
+    session.todo.show();
+    _notify();
   }
 
   /// Handles an app-level back gesture: an expanded file browser minimizes
@@ -125,16 +143,29 @@ class AppSessionManager extends ChangeNotifier with WidgetsBindingObserver {
     return true;
   }
 
+  /// Back gesture for the To-dos window: minimize instead of leaving.
+  bool handleTodoBack() {
+    final controller = todo;
+    if (controller == null || !controller.expanded) return false;
+    controller.minimize();
+    return true;
+  }
+
   /// Cmd+~: cycles through the main page and every open overlay (terminal /
   /// file browser). Returns the stop it moved to, or null when no overlay is
   /// open (the shortcut then does nothing).
   Future<FrontWindow?> cycleOverlay() async {
     final session = activeSession;
     if (session == null) return null;
-    final current = frontWindowOf(session.terminal, session.fileBrowser);
+    final current = frontWindowOf(
+      session.terminal,
+      session.fileBrowser,
+      session.todo,
+    );
     final next = nextOverlayStep(
       terminalOpen: session.terminal.visible,
       browserOpen: session.fileBrowser.visible,
+      todoOpen: session.todo.visible,
       current: current,
     );
     if (next == null) return null;
@@ -144,12 +175,16 @@ class AppSessionManager extends ChangeNotifier with WidgetsBindingObserver {
         session.terminal.focusNode.requestFocus();
       case FrontWindow.fileBrowser:
         showFileBrowser();
+      case FrontWindow.todo:
+        showTodo();
       case FrontWindow.none:
         switch (current) {
           case FrontWindow.terminal:
             session.terminal.minimize();
           case FrontWindow.fileBrowser:
             session.fileBrowser.minimize();
+          case FrontWindow.todo:
+            session.todo.minimize();
           case FrontWindow.none:
             break;
         }
@@ -165,6 +200,7 @@ class AppSessionManager extends ChangeNotifier with WidgetsBindingObserver {
       return;
     }
     session.fileBrowser.minimize();
+    session.todo.minimize();
     await session.terminal.show();
   }
 
@@ -312,6 +348,7 @@ class AppSessionManager extends ChangeNotifier with WidgetsBindingObserver {
     await session.close();
     session.terminal.dispose();
     session.fileBrowser.dispose();
+    session.todo.dispose();
     session.connection.dispose();
     if (_activeHostId == hostId) {
       // Stay next to where the tab was: the tab that slid into its slot, or
@@ -517,6 +554,7 @@ class AppSessionManager extends ChangeNotifier with WidgetsBindingObserver {
       unawaited(session.connection.disconnect());
       session.terminal.dispose();
       session.fileBrowser.dispose();
+      session.todo.dispose();
       session.connection.dispose();
     }
     _sessions.clear();

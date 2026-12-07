@@ -401,6 +401,59 @@ void main() {
     expect(session.fileBrowser.visible, isTrue);
   });
 
+  test('showing the todo window collapses the other overlays', () async {
+    final sessions = <_FakeSession>[];
+    final manager = _manager(sessions);
+    addTearDown(manager.dispose);
+
+    await manager.connect(_host('h1'), 'KEY');
+    final session = manager.activeSession!;
+    await session.terminal.show();
+    manager.showFileBrowser();
+
+    manager.showTodo();
+
+    expect(session.todo.expanded, isTrue);
+    expect(session.todo.visible, isTrue);
+    expect(session.terminal.expanded, isFalse);
+    expect(session.fileBrowser.expanded, isFalse);
+  });
+
+  test('showing files or terminal collapses the todo window', () async {
+    final sessions = <_FakeSession>[];
+    final manager = _manager(sessions);
+    addTearDown(manager.dispose);
+
+    await manager.connect(_host('h1'), 'KEY');
+    final session = manager.activeSession!;
+
+    manager.showTodo();
+    manager.showFileBrowser();
+    expect(session.todo.expanded, isFalse);
+    expect(session.todo.visible, isTrue);
+
+    manager.showTodo();
+    await manager.showTerminal();
+    expect(session.todo.expanded, isFalse);
+    expect(session.terminal.expanded, isTrue);
+  });
+
+  test('handleTodoBack minimizes only an expanded todo window', () async {
+    final sessions = <_FakeSession>[];
+    final manager = _manager(sessions);
+    addTearDown(manager.dispose);
+
+    await manager.connect(_host('h1'), 'KEY');
+    final session = manager.activeSession!;
+
+    expect(manager.handleTodoBack(), isFalse);
+
+    manager.showTodo();
+    expect(manager.handleTodoBack(), isTrue);
+    expect(session.todo.expanded, isFalse);
+    expect(session.todo.visible, isTrue);
+  });
+
   test(
     'resume reconnects a host that was healthy before backgrounding',
     () async {

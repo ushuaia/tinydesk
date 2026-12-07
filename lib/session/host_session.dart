@@ -4,6 +4,7 @@ import '../data/host.dart';
 import '../session/file_browser_controller.dart';
 import '../session/terminal_controller.dart';
 import '../core/connection_controller.dart';
+import 'todo_controller.dart';
 import '../core/connection_state.dart';
 import '../core/app_language.dart';
 
@@ -28,6 +29,7 @@ class HostSession {
   String privateKey;
   String? passphrase;
   final ConnectionController connection;
+  final TodoController todo = TodoController();
   final List<TerminalController> terminals = [];
   int activeTerminalIndex = 0;
   late final FileBrowserController fileBrowser;

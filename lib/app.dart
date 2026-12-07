@@ -13,6 +13,7 @@ import 'data/host_store.dart';
 import 'data/private_key_store.dart';
 import 'features/documents/floating_file_browser_host.dart';
 import 'features/terminal/floating_terminal_host.dart';
+import 'features/todo/floating_todo_host.dart';
 import 'features/workspace/workspace_screen.dart';
 import 'l10n/gen/app_localizations.dart';
 import 'platform/window_close.dart';
@@ -67,7 +68,7 @@ class _OpenCodeAppState extends State<OpenCodeApp> {
   /// True when no floating overlay is on screen (the "home page" state).
   bool _onHomePage() {
     final session = _session.activeSession;
-    return frontWindowOf(session?.terminal, session?.fileBrowser) ==
+    return frontWindowOf(session?.terminal, session?.fileBrowser, session?.todo) ==
         FrontWindow.none;
   }
 
@@ -97,12 +98,15 @@ class _OpenCodeAppState extends State<OpenCodeApp> {
   /// something to minimize again.
   Future<bool> _minimizeOverlay() async {
     final session = _session.activeSession;
-    switch (frontWindowOf(session?.terminal, session?.fileBrowser)) {
+    switch (frontWindowOf(session?.terminal, session?.fileBrowser, session?.todo)) {
       case FrontWindow.terminal:
         session!.terminal.minimize();
         return true;
       case FrontWindow.fileBrowser:
         session!.fileBrowser.minimize();
+        return true;
+      case FrontWindow.todo:
+        session!.todo.minimize();
         return true;
       case FrontWindow.none:
         return false;
@@ -114,13 +118,16 @@ class _OpenCodeAppState extends State<OpenCodeApp> {
   /// Balls are ignored — a minimized overlay is already out of the way.
   Future<void> _handleWindowClose() async {
     final session = _session.activeSession;
-    switch (frontWindowOf(session?.terminal, session?.fileBrowser)) {
+    switch (frontWindowOf(session?.terminal, session?.fileBrowser, session?.todo)) {
       case FrontWindow.terminal:
         await session!.terminal.close();
         return;
       case FrontWindow.fileBrowser:
         // Asks the page first: unsaved edits can veto the close.
         await session!.fileBrowser.requestClose();
+        return;
+      case FrontWindow.todo:
+        session!.todo.close();
         return;
       case FrontWindow.none:
         break;
@@ -215,6 +222,9 @@ class _OpenCodeAppState extends State<OpenCodeApp> {
                   ),
                 Positioned.fill(
                   child: FloatingFileBrowserHost(manager: _session),
+                ),
+                Positioned.fill(
+                  child: FloatingTodoHost(manager: _session),
                 ),
                 Positioned.fill(
                   child: FloatingTerminalHost(manager: _session),

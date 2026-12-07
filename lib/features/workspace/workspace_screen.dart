@@ -23,8 +23,6 @@ import '../../platform/web_data.dart';
 import '../connect/connect_page.dart';
 import '../documents/document_opener.dart';
 import '../documents/favorites_page.dart';
-import '../todo/todo_page.dart';
-import '../../data/todo_store.dart';
 import '../hosts/host_list_screen.dart';
 import 'opencode_upgrade_dialog.dart';
 import 'session_cycle.dart';
@@ -133,8 +131,9 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       setState(() => _showHosts = false);
       return;
     }
-    // The floating file browser sits above everything: back minimizes it
+    // Floating overlays sit above the web view: back minimizes the top one
     // before the web view or the host list react.
+    if (widget.session.handleTodoBack()) return;
     if (widget.session.handleFileBrowserBack()) return;
     final handled = await _keyFor(hostId).currentState?.handleBack() ?? false;
     // The workspace is the app root: leaving it means showing the embedded
@@ -189,21 +188,6 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
           onClear: index.clearAll,
           subtitleFor: (doc) =>
               '${hostNames[doc.hostId] ?? AppL10n.t.unknownHost} · ${doc.path}',
-        ),
-      ),
-    );
-  }
-
-  /// Opens this host's todo page. Data lives in the host's
-  /// `$HOME/.tinydesk/todolist/`, so every device sees the same lists.
-  Future<void> _openTodo(HostSession session) async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => TodoPage(
-          hostName: session.host.name,
-          store: TodoStore(hostId: session.host.id),
-          tunnel: () => session.connection.session,
-          localOnly: session.host.isLocal,
         ),
       ),
     );
@@ -283,7 +267,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
               .showSnackBar(SnackBar(content: Text(AppL10n.t.noOpenSessions)));
           return;
         }
-        unawaited(_openTodo(active));
+        widget.session.showTodo();
       },
       onUpgrade: () => unawaited(_openUpgrade()),
       onTerminal: () {
