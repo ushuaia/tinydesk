@@ -493,38 +493,67 @@ class _TodoPageState extends State<TodoPage> {
                   itemCount: items.length,
                   itemBuilder: (context, index) {
                     final item = items[index];
-                    return ListTile(
+                    final subtitle = _subtitle(item);
+                    return Padding(
                       key: ValueKey('todo-item-${item.id}'),
-                      leading: Checkbox(
-                        value: item.done,
-                        onChanged: (value) => _toggleItem(item, value ?? false),
-                      ),
-                      title: Text(
-                        item.title,
-                        style: item.done
-                            ? const TextStyle(
-                                decoration: TextDecoration.lineThrough,
-                              )
-                            : null,
-                      ),
-                      subtitle: _subtitle(item),
-                      onTap: () => unawaited(_editItem(item)),
-                      trailing: PopupMenuButton<String>(
-                        tooltip: AppL10n.t.more,
-                        onSelected: (value) {
-                          if (value == 'edit') unawaited(_editItem(item));
-                          if (value == 'delete') {
-                            unawaited(_deleteItem(item));
-                          }
-                        },
-                        itemBuilder: (_) => [
-                          PopupMenuItem(
-                            value: 'edit',
-                            child: Text(AppL10n.t.todoEditItem),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      child: Row(
+                        children: [
+                          Checkbox(
+                            value: item.done,
+                            onChanged: (value) =>
+                                _toggleItem(item, value ?? false),
                           ),
-                          PopupMenuItem(
-                            value: 'delete',
-                            child: Text(AppL10n.t.delete),
+                          Expanded(
+                            child: InkWell(
+                              onTap: () => unawaited(_editItem(item)),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 10,
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      item.title,
+                                      style: item.done
+                                          ? const TextStyle(
+                                              decoration:
+                                                  TextDecoration.lineThrough,
+                                            )
+                                          : null,
+                                    ),
+                                    if (subtitle != null)
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 2),
+                                        child: subtitle,
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                          PopupMenuButton<String>(
+                            // No tooltip: its grey card reads as a stray block
+                            // over the list (see 569e34c).
+                            tooltip: '',
+                            onSelected: (value) {
+                              if (value == 'edit') unawaited(_editItem(item));
+                              if (value == 'delete') {
+                                unawaited(_deleteItem(item));
+                              }
+                            },
+                            itemBuilder: (_) => [
+                              PopupMenuItem(
+                                value: 'edit',
+                                child: Text(AppL10n.t.todoEditItem),
+                              ),
+                              PopupMenuItem(
+                                value: 'delete',
+                                child: Text(AppL10n.t.delete),
+                              ),
+                            ],
                           ),
                         ],
                       ),

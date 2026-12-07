@@ -274,4 +274,30 @@ void main() {
     expect(find.text('Refresh'), findsNothing);
     await _dispose(tester);
   });
+
+  testWidgets('a long item title takes the remaining row width', (
+    tester,
+  ) async {
+    const title = '将langgraph添加进简历并整理相关的面试材料';
+    await _seedCache(
+      TodoSnapshot(
+        lists: [_list('l1', name: '工作')],
+        items: {'a': _item('a', title: title)},
+      ),
+    );
+
+    await tester.pumpWidget(_page(null));
+    await tester.pumpAndSettle();
+
+    final titleFinder = find.text(title);
+    expect(titleFinder, findsOneWidget);
+    // The title must be the flexible part of the row, never squeezed to a
+    // one-character column by the trailing menu.
+    expect(
+      find.ancestor(of: titleFinder, matching: find.byType(Expanded)),
+      findsWidgets,
+    );
+    expect(tester.getSize(titleFinder).width, greaterThan(150));
+    await _dispose(tester);
+  });
 }
