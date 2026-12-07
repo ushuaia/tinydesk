@@ -20,6 +20,8 @@ class TodoPage extends StatefulWidget {
     required this.tunnel,
     this.localOnly = false,
     this.floating = false,
+    this.onMinimize,
+    this.onClose,
   });
 
   final String hostName;
@@ -32,6 +34,10 @@ class TodoPage extends StatefulWidget {
   /// Rendered inside the floating window: the host supplies the window header,
   /// so no Scaffold/AppBar is drawn here.
   final bool floating;
+
+  /// Floating-window chrome: collapse to the ball / close the window.
+  final VoidCallback? onMinimize;
+  final VoidCallback? onClose;
 
   /// The host's current tunnel, or null while it is not connected. Resolved
   /// on every operation so an automatic reconnect never leaves the page on a
@@ -322,6 +328,8 @@ class _TodoPageState extends State<TodoPage> {
               leadingInset: Platform.isMacOS ? 88 : 0,
               leadingIcon: Icons.checklist,
               title: '${AppL10n.t.todoTitle} · ${widget.hostName}',
+              onMinimize: widget.onMinimize,
+              onClose: widget.onClose,
             ),
             Container(
               height: 44,
@@ -341,8 +349,10 @@ class _TodoPageState extends State<TodoPage> {
                     icon: const Icon(Icons.add),
                     iconSize: 20,
                     tooltip: AppL10n.t.todoNewItem,
+                    style: _compactIconStyle,
                   ),
-                  ..._actions(context, list),
+                  ..._actions(context, list, compact: true),
+                  const SizedBox(width: 8),
                 ],
               ),
             ),
@@ -383,17 +393,36 @@ class _TodoPageState extends State<TodoPage> {
     );
   }
 
-  List<Widget> _actions(BuildContext context, TodoList? list) {
+  /// Keeps every floating-toolbar button at the same compact circular hover
+  /// size, so the highlight stays inside the 44px row instead of clipping
+  /// against the window edge as a grey block.
+  ButtonStyle get _compactIconStyle => IconButton.styleFrom(
+    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    minimumSize: const Size(36, 36),
+    padding: EdgeInsets.zero,
+    shape: const CircleBorder(),
+  );
+
+  List<Widget> _actions(
+    BuildContext context,
+    TodoList? list, {
+    bool compact = false,
+  }) {
+    final style = compact ? _compactIconStyle : null;
     return [
       IconButton(
         onPressed: _requestSync,
         icon: const Icon(Icons.sync),
         iconSize: 20,
         tooltip: AppL10n.t.refresh,
+        style: style,
       ),
       if (list != null)
         PopupMenuButton<String>(
           tooltip: AppL10n.t.more,
+          iconSize: compact ? 20 : null,
+          padding: compact ? EdgeInsets.zero : const EdgeInsets.all(8),
+          style: style,
           onSelected: (value) {
             if (value == 'rename') unawaited(_renameList(list));
             if (value == 'delete') unawaited(_deleteList(list));

@@ -42,6 +42,7 @@ class AppSessionManager extends ChangeNotifier with WidgetsBindingObserver {
   final Map<String, VoidCallback> _connectionListeners = {};
   final Map<String, VoidCallback> _terminalListeners = {};
   final Map<String, VoidCallback> _fileBrowserListeners = {};
+  final Map<String, VoidCallback> _todoListeners = {};
 
   String? _activeHostId;
   Timer? _backgroundPulse;
@@ -234,12 +235,15 @@ class AppSessionManager extends ChangeNotifier with WidgetsBindingObserver {
       void connectionListener() => _onSessionChanged(s);
       void terminalListener() => _notify();
       void fileBrowserListener() => _notify();
+      void todoListener() => _notify();
       _connectionListeners[host.id] = connectionListener;
       _terminalListeners[host.id] = terminalListener;
       _fileBrowserListeners[host.id] = fileBrowserListener;
+      _todoListeners[host.id] = todoListener;
       session.connection.addListener(connectionListener);
       session.terminal.addListener(terminalListener);
       session.fileBrowser.addListener(fileBrowserListener);
+      session.todo.addListener(todoListener);
     } else {
       session.host = host;
       session.privateKey = privateKey;
@@ -336,6 +340,7 @@ class AppSessionManager extends ChangeNotifier with WidgetsBindingObserver {
     final connectionListener = _connectionListeners.remove(hostId);
     final terminalListener = _terminalListeners.remove(hostId);
     final fileBrowserListener = _fileBrowserListeners.remove(hostId);
+    final todoListener = _todoListeners.remove(hostId);
     if (connectionListener != null) {
       session.connection.removeListener(connectionListener);
     }
@@ -344,6 +349,9 @@ class AppSessionManager extends ChangeNotifier with WidgetsBindingObserver {
     }
     if (fileBrowserListener != null) {
       session.fileBrowser.removeListener(fileBrowserListener);
+    }
+    if (todoListener != null) {
+      session.todo.removeListener(todoListener);
     }
     await session.close();
     session.terminal.dispose();
@@ -542,6 +550,7 @@ class AppSessionManager extends ChangeNotifier with WidgetsBindingObserver {
       final connectionListener = _connectionListeners[session.host.id];
       final terminalListener = _terminalListeners[session.host.id];
       final fileBrowserListener = _fileBrowserListeners[session.host.id];
+      final todoListener = _todoListeners[session.host.id];
       if (connectionListener != null) {
         session.connection.removeListener(connectionListener);
       }
@@ -550,6 +559,9 @@ class AppSessionManager extends ChangeNotifier with WidgetsBindingObserver {
       }
       if (fileBrowserListener != null) {
         session.fileBrowser.removeListener(fileBrowserListener);
+      }
+      if (todoListener != null) {
+        session.todo.removeListener(todoListener);
       }
       unawaited(session.connection.disconnect());
       session.terminal.dispose();

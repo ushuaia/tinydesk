@@ -438,6 +438,23 @@ void main() {
     expect(session.terminal.expanded, isTrue);
   });
 
+  test('changing the todo window state notifies the manager', () async {
+    final sessions = <_FakeSession>[];
+    final manager = _manager(sessions);
+    addTearDown(manager.dispose);
+
+    await manager.connect(_host('h1'), 'KEY');
+    manager.showTodo();
+
+    var notifications = 0;
+    manager.addListener(() => notifications++);
+
+    manager.todo!.close();
+
+    expect(notifications, greaterThan(0));
+    expect(manager.todo!.visible, isFalse);
+  });
+
   test('handleTodoBack minimizes only an expanded todo window', () async {
     final sessions = <_FakeSession>[];
     final manager = _manager(sessions);
