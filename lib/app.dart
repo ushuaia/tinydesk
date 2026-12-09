@@ -12,6 +12,7 @@ import 'data/host_repository.dart';
 import 'data/host_store.dart';
 import 'data/private_key_store.dart';
 import 'features/documents/floating_file_browser_host.dart';
+import 'features/browser/floating_browser_host.dart';
 import 'features/terminal/floating_terminal_host.dart';
 import 'features/todo/floating_todo_host.dart';
 import 'features/workspace/workspace_screen.dart';
@@ -68,7 +69,7 @@ class _OpenCodeAppState extends State<OpenCodeApp> {
   /// True when no floating overlay is on screen (the "home page" state).
   bool _onHomePage() {
     final session = _session.activeSession;
-    return frontWindowOf(session?.terminal, session?.fileBrowser, session?.todo) ==
+    return frontWindowOf(session?.terminal, session?.fileBrowser, session?.todo, session?.browser) ==
         FrontWindow.none;
   }
 
@@ -98,7 +99,7 @@ class _OpenCodeAppState extends State<OpenCodeApp> {
   /// something to minimize again.
   Future<bool> _minimizeOverlay() async {
     final session = _session.activeSession;
-    switch (frontWindowOf(session?.terminal, session?.fileBrowser, session?.todo)) {
+    switch (frontWindowOf(session?.terminal, session?.fileBrowser, session?.todo, session?.browser)) {
       case FrontWindow.terminal:
         session!.terminal.minimize();
         return true;
@@ -107,6 +108,9 @@ class _OpenCodeAppState extends State<OpenCodeApp> {
         return true;
       case FrontWindow.todo:
         session!.todo.minimize();
+        return true;
+      case FrontWindow.browser:
+        session!.browser.minimize();
         return true;
       case FrontWindow.none:
         return false;
@@ -118,7 +122,7 @@ class _OpenCodeAppState extends State<OpenCodeApp> {
   /// Balls are ignored — a minimized overlay is already out of the way.
   Future<void> _handleWindowClose() async {
     final session = _session.activeSession;
-    switch (frontWindowOf(session?.terminal, session?.fileBrowser, session?.todo)) {
+    switch (frontWindowOf(session?.terminal, session?.fileBrowser, session?.todo, session?.browser)) {
       case FrontWindow.terminal:
         await session!.terminal.close();
         return;
@@ -128,6 +132,9 @@ class _OpenCodeAppState extends State<OpenCodeApp> {
         return;
       case FrontWindow.todo:
         session!.todo.close();
+        return;
+      case FrontWindow.browser:
+        session!.browser.close();
         return;
       case FrontWindow.none:
         break;
@@ -225,6 +232,9 @@ class _OpenCodeAppState extends State<OpenCodeApp> {
                 ),
                 Positioned.fill(
                   child: FloatingTodoHost(manager: _session),
+                ),
+                Positioned.fill(
+                  child: FloatingBrowserHost(manager: _session),
                 ),
                 Positioned.fill(
                   child: FloatingTerminalHost(manager: _session),

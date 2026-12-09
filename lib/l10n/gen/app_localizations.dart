@@ -2461,6 +2461,108 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Local to-dos stay on this device. Use a remote host (e.g. your desktop) to share them across devices.'**
   String get todoLocalOnly;
+
+  /// No description provided for @browserTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Browser'**
+  String get browserTitle;
+
+  /// No description provided for @siteNewTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'New site'**
+  String get siteNewTitle;
+
+  /// No description provided for @siteEditTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit site'**
+  String get siteEditTitle;
+
+  /// No description provided for @siteName.
+  ///
+  /// In en, this message translates to:
+  /// **'Name'**
+  String get siteName;
+
+  /// No description provided for @siteHost.
+  ///
+  /// In en, this message translates to:
+  /// **'Host'**
+  String get siteHost;
+
+  /// No description provided for @sitePort.
+  ///
+  /// In en, this message translates to:
+  /// **'Port'**
+  String get sitePort;
+
+  /// No description provided for @sitePath.
+  ///
+  /// In en, this message translates to:
+  /// **'Initial path (optional)'**
+  String get sitePath;
+
+  /// No description provided for @siteAdd.
+  ///
+  /// In en, this message translates to:
+  /// **'Add'**
+  String get siteAdd;
+
+  /// No description provided for @siteOpen.
+  ///
+  /// In en, this message translates to:
+  /// **'Open'**
+  String get siteOpen;
+
+  /// No description provided for @siteHttpsWarning.
+  ///
+  /// In en, this message translates to:
+  /// **'HTTPS sites may fail certificate validation (the intranet certificate does not cover 127.0.0.1).'**
+  String get siteHttpsWarning;
+
+  /// No description provided for @sitesEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No sites yet — tap ＋ in the toolbar'**
+  String get sitesEmpty;
+
+  /// No description provided for @siteTargetSuffix.
+  ///
+  /// In en, this message translates to:
+  /// **''**
+  String get siteTargetSuffix;
+
+  /// No description provided for @siteNotInList.
+  ///
+  /// In en, this message translates to:
+  /// **'This address is not in the site list — add it first'**
+  String get siteNotInList;
+
+  /// No description provided for @browserBackHome.
+  ///
+  /// In en, this message translates to:
+  /// **'Back to the site list'**
+  String get browserBackHome;
+
+  /// No description provided for @siteDeleteTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete site?'**
+  String get siteDeleteTitle;
+
+  /// No description provided for @siteDeleteBody.
+  ///
+  /// In en, this message translates to:
+  /// **'The site “{name}” is removed from the list.'**
+  String siteDeleteBody(Object name);
+
+  /// No description provided for @browserLoadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Page failed to load: {detail}'**
+  String browserLoadFailed(Object detail);
 }
 
 class _AppLocalizationsDelegate

@@ -813,5 +813,22 @@
   "todoSynced": "Synced",
   "todoSyncFailed": "Sync failed",
   "todoPending": "Pending sync",
-  "todoLocalOnly": "Local to-dos stay on this device. Use a remote host (e.g. your desktop) to share them across devices."
+  "todoLocalOnly": "Local to-dos stay on this device. Use a remote host (e.g. your desktop) to share them across devices.",
+  "browserTitle": "Browser",
+  "siteNewTitle": "New site",
+  "siteEditTitle": "Edit site",
+  "siteName": "Name",
+  "siteHost": "Host",
+  "sitePort": "Port",
+  "sitePath": "Initial path (optional)",
+  "siteAdd": "Add",
+  "siteOpen": "Open",
+  "siteHttpsWarning": "HTTPS sites may fail certificate validation (the intranet certificate does not cover 127.0.0.1).",
+  "sitesEmpty": "No sites yet — tap ＋ in the toolbar",
+  "siteTargetSuffix": "",
+  "siteNotInList": "This address is not in the site list — add it first",
+  "browserBackHome": "Back to the site list",
+  "siteDeleteTitle": "Delete site?",
+  "siteDeleteBody": "The site “{name}” is removed from the list.",
+  "browserLoadFailed": "Page failed to load: {detail}"
 }

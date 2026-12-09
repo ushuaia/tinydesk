@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:tinydesk/session/browser_controller.dart';
 import 'package:tinydesk/session/file_browser_controller.dart';
 import 'package:tinydesk/session/terminal_controller.dart';
 import 'package:tinydesk/session/todo_controller.dart';
@@ -20,7 +21,7 @@ void main() {
       ..visible = true
       ..expanded = true;
     addTearDown(t.dispose);
-    expect(frontWindowOf(t, null, null), FrontWindow.terminal);
+    expect(frontWindowOf(t, null, null, null), FrontWindow.terminal);
   });
 
   test('a terminal ball is not a front window', () {
@@ -28,7 +29,7 @@ void main() {
       ..visible = true
       ..expanded = false;
     addTearDown(t.dispose);
-    expect(frontWindowOf(t, null, null), FrontWindow.none);
+    expect(frontWindowOf(t, null, null, null), FrontWindow.none);
   });
 
   test('a terminal ball does not hide an expanded file browser', () {
@@ -38,7 +39,7 @@ void main() {
     final b = FileBrowserController()..show();
     addTearDown(t.dispose);
     addTearDown(b.dispose);
-    expect(frontWindowOf(t, b, null), FrontWindow.fileBrowser);
+    expect(frontWindowOf(t, b, null, null), FrontWindow.fileBrowser);
   });
 
   test('the terminal wins when every window is expanded', () {
@@ -47,26 +48,30 @@ void main() {
       ..expanded = true;
     final b = FileBrowserController()..show();
     final d = TodoController()..show();
+    final w = BrowserController()..show();
     addTearDown(t.dispose);
     addTearDown(b.dispose);
     addTearDown(d.dispose);
-    expect(frontWindowOf(t, b, d), FrontWindow.terminal);
+    addTearDown(w.dispose);
+    expect(frontWindowOf(t, b, d, w), FrontWindow.terminal);
   });
 
-  test('the todo window sits above the file browser', () {
+  test('the browser window sits above todos and the file browser', () {
     final b = FileBrowserController()..show();
     final d = TodoController()..show();
+    final w = BrowserController()..show();
     addTearDown(b.dispose);
     addTearDown(d.dispose);
-    expect(frontWindowOf(null, b, d), FrontWindow.todo);
+    addTearDown(w.dispose);
+    expect(frontWindowOf(null, b, d, w), FrontWindow.browser);
   });
 
-  test('a todo ball is not a front window', () {
-    final d = TodoController()
+  test('a browser ball is not a front window', () {
+    final w = BrowserController()
       ..show()
       ..minimize();
-    addTearDown(d.dispose);
-    expect(frontWindowOf(null, null, d), FrontWindow.none);
+    addTearDown(w.dispose);
+    expect(frontWindowOf(null, null, null, w), FrontWindow.none);
   });
 
   group('Cmd+~ cycle', () {
@@ -76,6 +81,7 @@ void main() {
           terminalOpen: false,
           browserOpen: false,
           todoOpen: false,
+          webOpen: false,
           current: FrontWindow.none,
         ),
         isNull,
@@ -88,6 +94,7 @@ void main() {
           terminalOpen: true,
           browserOpen: false,
           todoOpen: false,
+          webOpen: false,
           current: FrontWindow.none,
         ),
         FrontWindow.terminal,
@@ -97,49 +104,59 @@ void main() {
           terminalOpen: true,
           browserOpen: false,
           todoOpen: false,
+          webOpen: false,
           current: FrontWindow.terminal,
         ),
         FrontWindow.none,
       );
     });
 
-    test('only the todo open cycles todo to main page to todo', () {
+    test('only the browser window open cycles it to main page and back', () {
       expect(
         nextOverlayStep(
           terminalOpen: false,
           browserOpen: false,
-          todoOpen: true,
+          todoOpen: false,
+          webOpen: true,
           current: FrontWindow.none,
         ),
-        FrontWindow.todo,
+        FrontWindow.browser,
       );
       expect(
         nextOverlayStep(
           terminalOpen: false,
           browserOpen: false,
-          todoOpen: true,
-          current: FrontWindow.todo,
+          todoOpen: false,
+          webOpen: true,
+          current: FrontWindow.browser,
         ),
         FrontWindow.none,
       );
     });
 
-    test('all open cycle main page, terminal, browser, todo', () {
-      const open = (terminalOpen: true, browserOpen: true, todoOpen: true);
+    test('all open cycle main page, terminal, files, todos, browser', () {
+      const open = (
+        terminalOpen: true,
+        browserOpen: true,
+        todoOpen: true,
+        webOpen: true,
+      );
       FrontWindow? step(FrontWindow current) => nextOverlayStep(
         terminalOpen: open.terminalOpen,
         browserOpen: open.browserOpen,
         todoOpen: open.todoOpen,
+        webOpen: open.webOpen,
         current: current,
       );
       expect(step(FrontWindow.none), FrontWindow.terminal);
       expect(step(FrontWindow.terminal), FrontWindow.fileBrowser);
       expect(step(FrontWindow.fileBrowser), FrontWindow.todo);
-      expect(step(FrontWindow.todo), FrontWindow.none);
+      expect(step(FrontWindow.todo), FrontWindow.browser);
+      expect(step(FrontWindow.browser), FrontWindow.none);
     });
   });
 
   test('no session and no windows means native behaviour', () {
-    expect(frontWindowOf(null, null, null), FrontWindow.none);
+    expect(frontWindowOf(null, null, null, null), FrontWindow.none);
   });
 }

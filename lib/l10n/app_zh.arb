@@ -401,5 +401,22 @@
   "todoSynced": "已同步",
   "todoSyncFailed": "同步失败",
   "todoPending": "待同步",
-  "todoLocalOnly": "本机待办只保存在这台设备；要跨设备同步，请在「台式机」等远程主机下创建待办。"
+  "todoLocalOnly": "本机待办只保存在这台设备；要跨设备同步，请在「台式机」等远程主机下创建待办。",
+  "browserTitle": "浏览器",
+  "siteNewTitle": "新增站点",
+  "siteEditTitle": "编辑站点",
+  "siteName": "站点名称",
+  "siteHost": "主机",
+  "sitePort": "端口",
+  "sitePath": "初始路径（可选）",
+  "siteAdd": "添加",
+  "siteOpen": "打开",
+  "siteHttpsWarning": "HTTPS 站点可能因证书校验失败而无法打开（内网证书未包含 127.0.0.1）。",
+  "sitesEmpty": "暂无站点，点工具栏 ＋ 添加",
+  "siteTargetSuffix": "",
+  "siteNotInList": "该地址不在站点列表中，请先添加站点",
+  "browserBackHome": "返回导航页",
+  "siteDeleteTitle": "删除站点？",
+  "siteDeleteBody": "站点“{name}”将从站点列表移除。",
+  "browserLoadFailed": "页面加载失败：{detail}"
 }

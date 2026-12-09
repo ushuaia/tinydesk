@@ -1312,4 +1312,59 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get todoLocalOnly => '本机待办只保存在这台设备；要跨设备同步，请在「台式机」等远程主机下创建待办。';
+
+  @override
+  String get browserTitle => '浏览器';
+
+  @override
+  String get siteNewTitle => '新增站点';
+
+  @override
+  String get siteEditTitle => '编辑站点';
+
+  @override
+  String get siteName => '站点名称';
+
+  @override
+  String get siteHost => '主机';
+
+  @override
+  String get sitePort => '端口';
+
+  @override
+  String get sitePath => '初始路径（可选）';
+
+  @override
+  String get siteAdd => '添加';
+
+  @override
+  String get siteOpen => '打开';
+
+  @override
+  String get siteHttpsWarning => 'HTTPS 站点可能因证书校验失败而无法打开（内网证书未包含 127.0.0.1）。';
+
+  @override
+  String get sitesEmpty => '暂无站点，点工具栏 ＋ 添加';
+
+  @override
+  String get siteTargetSuffix => '';
+
+  @override
+  String get siteNotInList => '该地址不在站点列表中，请先添加站点';
+
+  @override
+  String get browserBackHome => '返回导航页';
+
+  @override
+  String get siteDeleteTitle => '删除站点？';
+
+  @override
+  String siteDeleteBody(Object name) {
+    return '站点“$name”将从站点列表移除。';
+  }
+
+  @override
+  String browserLoadFailed(Object detail) {
+    return '页面加载失败：$detail';
+  }
 }

@@ -1371,4 +1371,61 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get todoLocalOnly =>
       'Local to-dos stay on this device. Use a remote host (e.g. your desktop) to share them across devices.';
+
+  @override
+  String get browserTitle => 'Browser';
+
+  @override
+  String get siteNewTitle => 'New site';
+
+  @override
+  String get siteEditTitle => 'Edit site';
+
+  @override
+  String get siteName => 'Name';
+
+  @override
+  String get siteHost => 'Host';
+
+  @override
+  String get sitePort => 'Port';
+
+  @override
+  String get sitePath => 'Initial path (optional)';
+
+  @override
+  String get siteAdd => 'Add';
+
+  @override
+  String get siteOpen => 'Open';
+
+  @override
+  String get siteHttpsWarning =>
+      'HTTPS sites may fail certificate validation (the intranet certificate does not cover 127.0.0.1).';
+
+  @override
+  String get sitesEmpty => 'No sites yet — tap ＋ in the toolbar';
+
+  @override
+  String get siteTargetSuffix => '';
+
+  @override
+  String get siteNotInList =>
+      'This address is not in the site list — add it first';
+
+  @override
+  String get browserBackHome => 'Back to the site list';
+
+  @override
+  String get siteDeleteTitle => 'Delete site?';
+
+  @override
+  String siteDeleteBody(Object name) {
+    return 'The site “$name” is removed from the list.';
+  }
+
+  @override
+  String browserLoadFailed(Object detail) {
+    return 'Page failed to load: $detail';
+  }
 }

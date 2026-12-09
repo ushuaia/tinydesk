@@ -170,6 +170,21 @@ class SshTunnelSession implements TunnelSession {
     return utf8.decode(result).trim();
   }
 
+  /// Opens a loopback listener forwarding to an arbitrary intranet host
+  /// through this tunnel (`ssh -L localPort:remoteHost:remotePort`).
+  Future<LocalForward> openSiteForward({
+    required String remoteHost,
+    required int remotePort,
+    required int localPort,
+  }) {
+    return PortForwarder().start(
+      _client,
+      localPort: localPort,
+      remotePort: remotePort,
+      remoteHost: remoteHost,
+    );
+  }
+
   @override
   Future<ShellSession> openShell({int width = 80, int height = 24}) async {
     final shell = await _client.shell(

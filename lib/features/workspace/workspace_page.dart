@@ -31,6 +31,7 @@ class WorkspacePage extends StatelessWidget {
     this.onFiles,
     this.onDocuments,
     this.onTodo,
+    this.onBrowser,
     this.onUpgrade,
     this.onTerminal,
     this.controller,
@@ -51,6 +52,7 @@ class WorkspacePage extends StatelessWidget {
   final VoidCallback? onFiles;
   final VoidCallback? onDocuments;
   final VoidCallback? onTodo;
+  final VoidCallback? onBrowser;
   final VoidCallback? onUpgrade;
   final VoidCallback? onTerminal;
   final WebViewController? controller;
@@ -124,6 +126,12 @@ class WorkspacePage extends StatelessWidget {
                             icon: Icons.checklist,
                             tooltip: AppL10n.t.todoTitle,
                             onPressed: onTodo,
+                          ),
+                          const SizedBox(width: 4),
+                          _FloatingButton(
+                            icon: Icons.public,
+                            tooltip: AppL10n.t.browserTitle,
+                            onPressed: onBrowser,
                           ),
                           const SizedBox(width: 4),
                           _FloatingButton(

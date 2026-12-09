@@ -14,6 +14,7 @@ import '../platform/background_task.dart';
 import '../core/connection_controller.dart';
 import '../core/connection_state.dart';
 import 'host_session.dart';
+import 'browser_controller.dart';
 import 'todo_controller.dart';
 import 'window_chrome.dart';
 
@@ -43,6 +44,7 @@ class AppSessionManager extends ChangeNotifier with WidgetsBindingObserver {
   final Map<String, VoidCallback> _terminalListeners = {};
   final Map<String, VoidCallback> _fileBrowserListeners = {};
   final Map<String, VoidCallback> _todoListeners = {};
+  final Map<String, VoidCallback> _browserListeners = {};
 
   String? _activeHostId;
   Timer? _backgroundPulse;
@@ -114,6 +116,11 @@ class AppSessionManager extends ChangeNotifier with WidgetsBindingObserver {
 
   TodoController? todoOf(String hostId) => _sessions[hostId]?.todo;
 
+  /// The active host's floating intranet browser.
+  BrowserController? get browser => activeSession?.browser;
+
+  BrowserController? browserOf(String hostId) => _sessions[hostId]?.browser;
+
   /// Shows the floating file browser for the active host and collapses the
   /// terminal window: both are full-screen overlays, so only one stays open.
   void showFileBrowser() {
@@ -121,7 +128,20 @@ class AppSessionManager extends ChangeNotifier with WidgetsBindingObserver {
     if (session == null) return;
     session.terminal.minimize();
     session.todo.minimize();
+    session.browser.minimize();
     session.fileBrowser.show();
+  }
+
+  /// Shows the floating intranet browser for the active host. Only one of
+  /// the full-screen overlays stays expanded at a time.
+  void showBrowser() {
+    final session = activeSession;
+    if (session == null) return;
+    session.terminal.minimize();
+    session.todo.minimize();
+    session.fileBrowser.minimize();
+    session.browser.show();
+    _notify();
   }
 
   /// Shows the floating To-dos window for the active host. Only one of the
@@ -131,6 +151,7 @@ class AppSessionManager extends ChangeNotifier with WidgetsBindingObserver {
     if (session == null) return;
     session.terminal.minimize();
     session.fileBrowser.minimize();
+    session.browser.minimize();
     session.todo.show();
     _notify();
   }
@@ -152,6 +173,14 @@ class AppSessionManager extends ChangeNotifier with WidgetsBindingObserver {
     return true;
   }
 
+  /// Back gesture for the browser window: minimize instead of leaving.
+  bool handleBrowserBack() {
+    final controller = browser;
+    if (controller == null || !controller.expanded) return false;
+    controller.minimize();
+    return true;
+  }
+
   /// Cmd+~: cycles through the main page and every open overlay (terminal /
   /// file browser). Returns the stop it moved to, or null when no overlay is
   /// open (the shortcut then does nothing).
@@ -162,11 +191,13 @@ class AppSessionManager extends ChangeNotifier with WidgetsBindingObserver {
       session.terminal,
       session.fileBrowser,
       session.todo,
+      session.browser,
     );
     final next = nextOverlayStep(
       terminalOpen: session.terminal.visible,
       browserOpen: session.fileBrowser.visible,
       todoOpen: session.todo.visible,
+      webOpen: session.browser.visible,
       current: current,
     );
     if (next == null) return null;
@@ -178,6 +209,8 @@ class AppSessionManager extends ChangeNotifier with WidgetsBindingObserver {
         showFileBrowser();
       case FrontWindow.todo:
         showTodo();
+      case FrontWindow.browser:
+        showBrowser();
       case FrontWindow.none:
         switch (current) {
           case FrontWindow.terminal:
@@ -186,6 +219,8 @@ class AppSessionManager extends ChangeNotifier with WidgetsBindingObserver {
             session.fileBrowser.minimize();
           case FrontWindow.todo:
             session.todo.minimize();
+          case FrontWindow.browser:
+            session.browser.minimize();
           case FrontWindow.none:
             break;
         }
@@ -202,6 +237,7 @@ class AppSessionManager extends ChangeNotifier with WidgetsBindingObserver {
     }
     session.fileBrowser.minimize();
     session.todo.minimize();
+    session.browser.minimize();
     await session.terminal.show();
   }
 
@@ -236,14 +272,17 @@ class AppSessionManager extends ChangeNotifier with WidgetsBindingObserver {
       void terminalListener() => _notify();
       void fileBrowserListener() => _notify();
       void todoListener() => _notify();
+      void browserListener() => _notify();
       _connectionListeners[host.id] = connectionListener;
       _terminalListeners[host.id] = terminalListener;
       _fileBrowserListeners[host.id] = fileBrowserListener;
       _todoListeners[host.id] = todoListener;
+      _browserListeners[host.id] = browserListener;
       session.connection.addListener(connectionListener);
       session.terminal.addListener(terminalListener);
       session.fileBrowser.addListener(fileBrowserListener);
       session.todo.addListener(todoListener);
+      session.browser.addListener(browserListener);
     } else {
       session.host = host;
       session.privateKey = privateKey;
@@ -341,6 +380,7 @@ class AppSessionManager extends ChangeNotifier with WidgetsBindingObserver {
     final terminalListener = _terminalListeners.remove(hostId);
     final fileBrowserListener = _fileBrowserListeners.remove(hostId);
     final todoListener = _todoListeners.remove(hostId);
+    final browserListener = _browserListeners.remove(hostId);
     if (connectionListener != null) {
       session.connection.removeListener(connectionListener);
     }
@@ -353,10 +393,14 @@ class AppSessionManager extends ChangeNotifier with WidgetsBindingObserver {
     if (todoListener != null) {
       session.todo.removeListener(todoListener);
     }
+    if (browserListener != null) {
+      session.browser.removeListener(browserListener);
+    }
     await session.close();
     session.terminal.dispose();
     session.fileBrowser.dispose();
     session.todo.dispose();
+    session.browser.dispose();
     session.connection.dispose();
     if (_activeHostId == hostId) {
       // Stay next to where the tab was: the tab that slid into its slot, or
@@ -551,6 +595,7 @@ class AppSessionManager extends ChangeNotifier with WidgetsBindingObserver {
       final terminalListener = _terminalListeners[session.host.id];
       final fileBrowserListener = _fileBrowserListeners[session.host.id];
       final todoListener = _todoListeners[session.host.id];
+      final browserListener = _browserListeners[session.host.id];
       if (connectionListener != null) {
         session.connection.removeListener(connectionListener);
       }
@@ -563,10 +608,14 @@ class AppSessionManager extends ChangeNotifier with WidgetsBindingObserver {
       if (todoListener != null) {
         session.todo.removeListener(todoListener);
       }
+      if (browserListener != null) {
+        session.browser.removeListener(browserListener);
+      }
       unawaited(session.connection.disconnect());
       session.terminal.dispose();
       session.fileBrowser.dispose();
       session.todo.dispose();
+      session.browser.dispose();
       session.connection.dispose();
     }
     _sessions.clear();

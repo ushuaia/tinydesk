@@ -31,7 +31,10 @@ class PortForwarder {
       );
       await socket.close();
     } on SocketException catch (error) {
-      throw TunnelFailed(AppL10n.t.localPortBusy(port.toString()), cause: error);
+      throw TunnelFailed(
+        AppL10n.t.localPortBusy(port.toString()),
+        cause: error,
+      );
     }
   }
 
@@ -43,6 +46,7 @@ class PortForwarder {
     SSHClient client, {
     required int localPort,
     required int remotePort,
+    String remoteHost = '127.0.0.1',
   }) async {
     await ensurePortAvailable(localPort);
     try {
@@ -54,7 +58,7 @@ class PortForwarder {
 
       server.listen((socket) async {
         try {
-          final channel = await client.forwardLocal('127.0.0.1', remotePort);
+          final channel = await client.forwardLocal(remoteHost, remotePort);
           channels.add(channel);
 
           socket.listen(
@@ -89,7 +93,10 @@ class PortForwarder {
     } on SshError {
       rethrow;
     } catch (error) {
-      throw TunnelFailed(AppL10n.t.tunnelFailed(error.toString()), cause: error);
+      throw TunnelFailed(
+        AppL10n.t.tunnelFailed(error.toString()),
+        cause: error,
+      );
     }
   }
 }

@@ -133,6 +133,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     }
     // Floating overlays sit above the web view: back minimizes the top one
     // before the web view or the host list react.
+    if (widget.session.handleBrowserBack()) return;
     if (widget.session.handleTodoBack()) return;
     if (widget.session.handleFileBrowserBack()) return;
     final handled = await _keyFor(hostId).currentState?.handleBack() ?? false;
@@ -268,6 +269,14 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
           return;
         }
         widget.session.showTodo();
+      },
+      onBrowser: () {
+        if (active == null) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(AppL10n.t.noOpenSessions)));
+          return;
+        }
+        widget.session.showBrowser();
       },
       onUpgrade: () => unawaited(_openUpgrade()),
       onTerminal: () {
