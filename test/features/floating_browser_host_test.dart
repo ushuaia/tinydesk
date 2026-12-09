@@ -1,0 +1,81 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:tinydesk/core/connection_controller.dart';
+import 'package:tinydesk/data/host.dart';
+import 'package:tinydesk/features/browser/floating_browser_host.dart';
+import 'package:tinydesk/features/browser/site_browser_page.dart';
+import 'package:tinydesk/session/app_session_manager.dart';
+import 'package:tinydesk/session/browser_controller.dart';
+import 'package:tinydesk/session/host_session.dart';
+
+class _SessionManager extends AppSessionManager {
+  _SessionManager(this.controller, this.session)
+    : super(backgroundTasks: false) {
+    controller.addListener(notifyListeners);
+  }
+
+  final BrowserController controller;
+  final HostSession session;
+
+  @override
+  BrowserController? get browser => controller;
+
+  @override
+  List<HostSession> get sessions => [session];
+
+  @override
+  HostSession? get activeSession => session;
+
+  @override
+  void showBrowser() => controller.show();
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
+  testWidgets('minimizing keeps the browser page state alive', (tester) async {
+    final host = Host(
+      id: 'h1',
+      name: 'dev',
+      host: '10.0.0.2',
+      port: 22,
+      username: 'u',
+      remotePort: 49374,
+      localPort: 49375,
+      autoStartServer: false,
+    );
+    final session = HostSession(
+      host: host,
+      connection: ConnectionController(),
+      privateKey: '',
+    );
+    final controller = session.browser..show();
+    final manager = _SessionManager(controller, session);
+    addTearDown(manager.dispose);
+    addTearDown(session.connection.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Stack(children: [FloatingBrowserHost(manager: manager)]),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(SiteBrowserPage), findsOneWidget);
+
+    // Minimize to the ball: the page subtree must stay mounted (offstage) so
+    // the open site and its forward survive the round trip.
+    controller.minimize();
+    await tester.pump();
+    // One 🌐 on the ball + one in the (offstage) page header.
+    expect(find.byIcon(Icons.public, skipOffstage: false), findsNWidgets(2));
+    expect(
+      find.byType(SiteBrowserPage, skipOffstage: false),
+      findsOneWidget,
+    );
+  });
+}

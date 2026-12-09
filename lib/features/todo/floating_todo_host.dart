@@ -127,12 +127,16 @@ class _FloatingTodoHostState extends State<FloatingTodoHost>
           for (final session in widget.manager.sessions)
             if (session.todo.visible) session,
         ];
-        if (!controller.expanded) {
+        // The window stays mounted while minimized (invisible), so the open
+        // lists survive the Cmd+~ round trip.
+        if (opened.isEmpty) {
           return Stack(
-            children: [_buildBall(controller, media.size, media.padding)],
+            children: [
+              if (!controller.expanded)
+                _buildBall(controller, media.size, media.padding),
+            ],
           );
         }
-        if (opened.isEmpty) return const SizedBox.shrink();
         return Stack(
           children: [
             Positioned.fromRect(
@@ -143,8 +147,16 @@ class _FloatingTodoHostState extends State<FloatingTodoHost>
                 (media.size.height - media.padding.top - media.padding.bottom)
                     .clamp(0.0, double.infinity),
               ),
-              child: _buildWindows(opened),
+              child: Visibility(
+                visible: controller.expanded,
+                maintainState: true,
+                maintainSize: true,
+                maintainAnimation: true,
+                child: _buildWindows(opened),
+              ),
             ),
+            if (!controller.expanded)
+              _buildBall(controller, media.size, media.padding),
           ],
         );
       },
