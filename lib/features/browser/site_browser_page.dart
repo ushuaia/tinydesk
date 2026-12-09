@@ -58,6 +58,11 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
   List<SiteEntry> _sites = const [];
   bool _loaded = false;
   bool _home = true;
+
+  /// The user pressed ＋ (or the nav page's ＋) and the next site picked from
+  /// the navigation page must open in a brand-new tab, even when that site
+  /// already has a tab.
+  bool _newTabPending = false;
   final List<_BrowserTab> _tabs = [];
   int _active = -1;
 
@@ -123,7 +128,9 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
     // Reuse the existing tab for this site; a new request opens a new one
     // only when the site has no tab yet.
     final existing = _tabs.indexWhere((tab) => tab.site.id == entry.id);
-    if (existing >= 0 && !newTab) {
+    final forceNew = newTab || _newTabPending;
+    _newTabPending = false;
+    if (existing >= 0 && !forceNew) {
       setState(() {
         _active = existing;
         _home = false;
@@ -328,6 +335,15 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
     });
   }
 
+  /// ＋: the next site pick opens a fresh tab.
+  void _newTab() {
+    setState(() {
+      _home = true;
+      _newTabPending = true;
+    });
+  }
+
+  /// Returning to the navigation page without creating a tab.
   void _goHome() {
     setState(() => _home = true);
   }
@@ -349,7 +365,7 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
       await _openSite(
         site,
         pathOverride: _pathWithQuery(uri),
-        newTab: _activeTab?.site.id != site.id,
+        newTab: _newTabPending || !_tabs.any((tab) => tab.site.id == site.id),
       );
       return;
     }
@@ -401,12 +417,16 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
                 onTap: () => setState(() {
                   _active = i;
                   _home = false;
+                  _newTabPending = false;
                   _syncOmnibox(_tabs[i]);
                 }),
                 onClose: () => unawaited(_closeTab(i)),
               ),
             ],
-            _NewTabChip(onOpen: _goHome),
+            _NewTabChip(
+              key: const ValueKey('browser-new-tab'),
+              onOpen: _newTab,
+            ),
           ],
         ),
       ),
@@ -518,6 +538,7 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
               ),
               const Spacer(),
               IconButton(
+                key: const ValueKey('browser-add-site'),
                 onPressed: () => unawaited(_addOrEditSite()),
                 icon: const Icon(Icons.add),
                 tooltip: AppL10n.t.siteNewTitle,
@@ -550,7 +571,8 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
-                        onTap: () => unawaited(_openSite(site)),
+                        onTap: () =>
+                            unawaited(_openSite(site, newTab: _newTabPending)),
                         trailing: PopupMenuButton<String>(
                           tooltip: '',
                           onSelected: (value) {
@@ -789,7 +811,7 @@ class _BrowserTabChip extends StatelessWidget {
 
 /// The ＋ chip that opens the navigation (new-tab) page.
 class _NewTabChip extends StatelessWidget {
-  const _NewTabChip({required this.onOpen});
+  const _NewTabChip({super.key, required this.onOpen});
 
   final VoidCallback onOpen;
 

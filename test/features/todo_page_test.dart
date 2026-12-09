@@ -396,7 +396,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // 导航页的 ＋ 打开新增对话框。
-    await tester.tap(find.byIcon(Icons.add).first);
+    await tester.tap(find.byKey(const ValueKey('browser-add-site')));
     await tester.pumpAndSettle();
 
     await tester.enterText(
@@ -425,7 +425,7 @@ void main() {
     await tester.pumpWidget(_browserPage(null));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byIcon(Icons.add).first);
+    await tester.tap(find.byKey(const ValueKey('browser-add-site')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).at(1), '192.168.1.10:3000');
     await tester.tap(find.text('Add'));
@@ -435,6 +435,28 @@ void main() {
     expect(sites.single.scheme, 'http');
     expect(sites.single.targetHost, '192.168.1.10');
     expect(sites.single.targetPort, 3000);
+    await _dispose(tester);
+  });
+
+  testWidgets('＋ opens the same site in a new tab', (tester) async {
+    await tester.pumpWidget(_browserPage(null));
+    await tester.pumpAndSettle();
+
+    // 先添加一个站点（自动打开第一个标签）。
+    await tester.tap(find.byKey(const ValueKey('browser-add-site')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).at(1), '192.168.1.10:3000');
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.close), findsOneWidget);
+
+    // ＋ 进入导航页，再点同一个站点：应新开标签而不是切回旧标签。
+    await tester.tap(find.byKey(const ValueKey('browser-new-tab')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(ListTile).first);
+    await tester.pumpAndSettle();
+
+    expect(find.byIcon(Icons.close), findsNWidgets(2));
     await _dispose(tester);
   });
 }
