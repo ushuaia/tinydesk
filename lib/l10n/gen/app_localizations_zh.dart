@@ -1367,4 +1367,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String browserLoadFailed(Object detail) {
     return '页面加载失败：$detail';
   }
+
+  @override
+  String get siteAddress => '站点地址';
+
+  @override
+  String get siteUrlInvalid => '地址无效，示例：http://192.168.1.10:3000/app';
 }

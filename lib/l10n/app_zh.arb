@@ -418,5 +418,7 @@
   "browserBackHome": "返回导航页",
   "siteDeleteTitle": "删除站点？",
   "siteDeleteBody": "站点“{name}”将从站点列表移除。",
-  "browserLoadFailed": "页面加载失败：{detail}"
+  "browserLoadFailed": "页面加载失败：{detail}",
+  "siteAddress": "站点地址",
+  "siteUrlInvalid": "地址无效，示例：http://192.168.1.10:3000/app"
 }

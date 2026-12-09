@@ -484,40 +484,59 @@ class _SiteDialogState extends State<_SiteDialog> {
   late final TextEditingController _name = TextEditingController(
     text: widget.existing?.name ?? '',
   );
-  late final TextEditingController _host = TextEditingController(
-    text: widget.existing?.targetHost ?? '',
+  late final TextEditingController _url = TextEditingController(
+    text: widget.existing == null
+        ? ''
+        : widget.existing!.targetUri().toString(),
   );
-  late final TextEditingController _port = TextEditingController(
-    text: widget.existing == null ? '' : '${widget.existing!.targetPort}',
-  );
-  late final TextEditingController _path = TextEditingController(
-    text: widget.existing?.path ?? '',
-  );
-  late String _scheme = widget.existing?.scheme ?? 'http';
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _url.addListener(() {
+      final https = _parse(_url.text)?.scheme == 'https';
+      if (https != _isHttps()) setState(() {});
+    });
+  }
+
+  bool _isHttps() => _parse(_url.text)?.scheme == 'https';
 
   @override
   void dispose() {
     _name.dispose();
-    _host.dispose();
-    _port.dispose();
-    _path.dispose();
+    _url.dispose();
     super.dispose();
   }
 
+  /// Accepts full URLs and bare `host:port` (defaults to http).
+  Uri? _parse(String raw) {
+    final text = raw.trim();
+    if (text.isEmpty) return null;
+    final uri = Uri.tryParse(text.contains('://') ? text : 'http://$text');
+    if (uri == null || uri.host.isEmpty) return null;
+    return uri;
+  }
+
   void _submit() {
-    final name = _name.text.trim();
-    final host = _host.text.trim();
-    final port = int.tryParse(_port.text.trim());
-    if (name.isEmpty || host.isEmpty || port == null || port <= 0) return;
+    final uri = _parse(_url.text);
+    if (uri == null) {
+      setState(() => _error = AppL10n.t.siteUrlInvalid);
+      return;
+    }
+    final port = uri.port != 0 ? uri.port : (uri.scheme == 'https' ? 443 : 80);
+    final name = _name.text.trim().isEmpty
+        ? '${uri.host}:$port'
+        : _name.text.trim();
     Navigator.pop(
       context,
       SiteEntry(
         id: widget.existing?.id ?? newSiteId('s'),
         name: name,
-        scheme: _scheme,
-        targetHost: host,
+        scheme: uri.scheme,
+        targetHost: uri.host,
         targetPort: port,
-        path: _path.text.trim(),
+        path: uri.path,
         localPort: widget.existing?.localPort,
       ),
     );
@@ -536,21 +555,25 @@ class _SiteDialogState extends State<_SiteDialog> {
           mainAxisSize: MainAxisSize.min,
           children: [
             TextField(
-              controller: _name,
+              controller: _url,
               autofocus: widget.existing == null,
-              decoration: InputDecoration(labelText: AppL10n.t.siteName),
+              decoration: InputDecoration(
+                labelText: AppL10n.t.siteAddress,
+                hintText: 'http://192.168.1.10:3000/app',
+                errorText: _error,
+              ),
+              textInputAction: TextInputAction.next,
             ),
             const SizedBox(height: 8),
-            SegmentedButton<String>(
-              segments: const [
-                ButtonSegment(value: 'http', label: Text('HTTP')),
-                ButtonSegment(value: 'https', label: Text('HTTPS')),
-              ],
-              selected: {_scheme},
-              onSelectionChanged: (selection) =>
-                  setState(() => _scheme = selection.first),
+            TextField(
+              controller: _name,
+              decoration: InputDecoration(
+                labelText: '${AppL10n.t.siteName}（可选）',
+              ),
+              textInputAction: TextInputAction.done,
+              onSubmitted: (_) => _submit(),
             ),
-            if (_scheme == 'https')
+            if (_isHttps())
               Padding(
                 padding: const EdgeInsets.only(top: 6),
                 child: Text(
@@ -558,19 +581,6 @@ class _SiteDialogState extends State<_SiteDialog> {
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               ),
-            TextField(
-              controller: _host,
-              decoration: InputDecoration(labelText: AppL10n.t.siteHost),
-            ),
-            TextField(
-              controller: _port,
-              keyboardType: TextInputType.number,
-              decoration: InputDecoration(labelText: AppL10n.t.sitePort),
-            ),
-            TextField(
-              controller: _path,
-              decoration: InputDecoration(labelText: AppL10n.t.sitePath),
-            ),
           ],
         ),
       ),

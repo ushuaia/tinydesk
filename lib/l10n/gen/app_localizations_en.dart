@@ -1428,4 +1428,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String browserLoadFailed(Object detail) {
     return 'Page failed to load: $detail';
   }
+
+  @override
+  String get siteAddress => 'Address';
+
+  @override
+  String get siteUrlInvalid =>
+      'Invalid address, e.g. http://192.168.1.10:3000/app';
 }

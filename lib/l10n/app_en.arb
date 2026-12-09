@@ -830,5 +830,7 @@
   "browserBackHome": "Back to the site list",
   "siteDeleteTitle": "Delete site?",
   "siteDeleteBody": "The site “{name}” is removed from the list.",
-  "browserLoadFailed": "Page failed to load: {detail}"
+  "browserLoadFailed": "Page failed to load: {detail}",
+  "siteAddress": "Address",
+  "siteUrlInvalid": "Invalid address, e.g. http://192.168.1.10:3000/app"
 }

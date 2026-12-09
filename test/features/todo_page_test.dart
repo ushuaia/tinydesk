@@ -4,6 +4,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:tinydesk/data/site_store.dart';
+import 'package:tinydesk/features/browser/site_browser_page.dart';
 import 'package:tinydesk/data/todo_models.dart';
 import 'package:tinydesk/data/todo_store.dart';
 import 'package:tinydesk/features/todo/todo_page.dart';
@@ -54,6 +56,16 @@ Future<void> _dispose(WidgetTester tester) async {
   await tester.pumpWidget(const SizedBox());
   await tester.pump();
 }
+
+Widget _browserPage(FakeRemoteFs? fs) => MaterialApp(
+  home: Scaffold(
+    body: SiteBrowserPage(
+      hostName: 'dev',
+      store: SiteStore(hostId: 'h1'),
+      tunnel: () => fs,
+    ),
+  ),
+);
 
 Future<void> _tapAddItem(WidgetTester tester, String listId) async {
   final row = find.byKey(ValueKey('todo-list-$listId'));
@@ -376,6 +388,48 @@ void main() {
 
     expect(find.text('Rename list'), findsOneWidget);
     expect(find.text('Delete'), findsOneWidget);
+    await _dispose(tester);
+  });
+
+  testWidgets('a site is added from a single full URL', (tester) async {
+    await tester.pumpWidget(_browserPage(null));
+    await tester.pumpAndSettle();
+
+    // 导航页的 ＋ 打开新增对话框。
+    await tester.tap(find.byIcon(Icons.add).first);
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byType(TextField).at(1),
+      'https://git.corp.local:8443/grafana/',
+    );
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+
+    final sites = await SiteStore(hostId: 'h1').load();
+    expect(sites, hasLength(1));
+    expect(sites.single.scheme, 'https');
+    expect(sites.single.targetHost, 'git.corp.local');
+    expect(sites.single.targetPort, 8443);
+    expect(sites.single.path, '/grafana/');
+    expect(sites.single.localPort, isNotNull);
+    await _dispose(tester);
+  });
+
+  testWidgets('a scheme-less address defaults to http', (tester) async {
+    await tester.pumpWidget(_browserPage(null));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.add).first);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).at(1), '192.168.1.10:3000');
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+
+    final sites = await SiteStore(hostId: 'h1').load();
+    expect(sites.single.scheme, 'http');
+    expect(sites.single.targetHost, '192.168.1.10');
+    expect(sites.single.targetPort, 3000);
     await _dispose(tester);
   });
 }

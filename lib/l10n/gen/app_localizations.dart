@@ -2563,6 +2563,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Page failed to load: {detail}'**
   String browserLoadFailed(Object detail);
+
+  /// No description provided for @siteAddress.
+  ///
+  /// In en, this message translates to:
+  /// **'Address'**
+  String get siteAddress;
+
+  /// No description provided for @siteUrlInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Invalid address, e.g. http://192.168.1.10:3000/app'**
+  String get siteUrlInvalid;
 }
 
 class _AppLocalizationsDelegate
