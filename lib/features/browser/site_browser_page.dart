@@ -378,25 +378,29 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
     );
   }
 
-  /// Chrome-like tab strip: one equal-width chip per open tab, plus ＋.
+  /// Tab strip styled like the session page's host tabs: chips with
+  /// dividers, active chip highlighted, ＋ trailing.
   Widget _tabStrip(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    bool active(int index) => index == _active && !_home;
     return Container(
-      height: 34,
+      height: 38,
       decoration: BoxDecoration(
         color: scheme.surfaceContainerHighest.withValues(alpha: 0.6),
         border: Border(
           bottom: BorderSide(color: scheme.outlineVariant, width: 0.5),
         ),
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 4),
-      child: Row(
-        children: [
-          for (var i = 0; i < _tabs.length; i++)
-            Expanded(
-              child: _TabChip(
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            for (var i = 0; i < _tabs.length; i++) ...[
+              if (i > 0 && !active(i - 1) && !active(i))
+                Container(width: 1, height: 18, color: scheme.outlineVariant),
+              _BrowserTabChip(
                 label: _tabs[i].site.name,
-                active: i == _active && !_home,
+                active: active(i),
                 onTap: () => setState(() {
                   _active = i;
                   _home = false;
@@ -404,13 +408,10 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
                 }),
                 onClose: () => unawaited(_closeTab(i)),
               ),
-            ),
-          IconButton(
-            onPressed: _goHome,
-            icon: const Icon(Icons.add, size: 18),
-            tooltip: '',
-          ),
-        ],
+            ],
+            _NewTabChip(onOpen: _goHome),
+          ],
+        ),
       ),
     );
   }
@@ -583,67 +584,6 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
   }
 }
 
-class _TabChip extends StatelessWidget {
-  const _TabChip({
-    required this.label,
-    required this.active,
-    required this.onTap,
-    required this.onClose,
-  });
-
-  final String label;
-  final bool active;
-  final VoidCallback onTap;
-  final VoidCallback onClose;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 3),
-      child: Material(
-        color: active ? scheme.surface : Colors.transparent,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(6)),
-        ),
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.only(left: 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: active
-                          ? scheme.onSurface
-                          : scheme.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-                SizedBox(
-                  width: 26,
-                  height: 26,
-                  child: IconButton(
-                    onPressed: onClose,
-                    icon: const Icon(Icons.close, size: 14),
-                    tooltip: '',
-                    padding: EdgeInsets.zero,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _SiteDialog extends StatefulWidget {
   const _SiteDialog({this.existing});
 
@@ -764,6 +704,121 @@ class _SiteDialogState extends State<_SiteDialog> {
         ),
         FilledButton(onPressed: _submit, child: Text(AppL10n.t.siteAdd)),
       ],
+    );
+  }
+}
+
+/// Browser tab chip mirroring the workspace host tab: leading dot, title,
+/// inline close button.
+class _BrowserTabChip extends StatelessWidget {
+  const _BrowserTabChip({
+    required this.label,
+    required this.active,
+    required this.onTap,
+    required this.onClose,
+  });
+
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final foreground = active ? scheme.onSurface : scheme.onSurfaceVariant;
+    return Semantics(
+      button: true,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          height: 34,
+          padding: const EdgeInsets.only(left: 10, right: 2),
+          decoration: active
+              ? BoxDecoration(
+                  color: scheme.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(6),
+                )
+              : null,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.link,
+                size: 12,
+                color: active ? scheme.primary : scheme.onSurfaceVariant,
+              ),
+              const SizedBox(width: 6),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 150),
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: foreground,
+                    fontSize: 13,
+                    fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 2),
+              Semantics(
+                button: true,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: onClose,
+                  child: SizedBox(
+                    width: 24,
+                    height: 24,
+                    child: Icon(
+                      Icons.close,
+                      size: 14,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The ＋ chip that opens the navigation (new-tab) page.
+class _NewTabChip extends StatelessWidget {
+  const _NewTabChip({required this.onOpen});
+
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Semantics(
+      button: true,
+      child: InkWell(
+        onTap: onOpen,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 7,
+                height: 7,
+                decoration: BoxDecoration(
+                  color: scheme.outlineVariant,
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Icon(Icons.add, size: 14, color: scheme.onSurfaceVariant),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
