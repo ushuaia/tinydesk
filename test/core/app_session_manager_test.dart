@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tinydesk/data/shell_session.dart';
 import 'package:tinydesk/session/app_session_manager.dart';
+import 'package:tinydesk/session/window_chrome.dart';
 import 'package:tinydesk/core/connection_controller.dart';
 import 'package:tinydesk/core/connection_state.dart';
 import 'package:tinydesk/data/host.dart';
@@ -531,5 +532,39 @@ void main() {
     manager.didChangeAppLifecycleState(AppLifecycleState.resumed);
 
     expect(controller.resumes, 0);
+  });
+
+  test('Cmd+~ cycle includes the browser window', () async {
+    final sessions = <_FakeSession>[];
+    final manager = _manager(sessions);
+    addTearDown(manager.dispose);
+
+    await manager.connect(_host('h1'), 'KEY');
+    final session = manager.activeSession!;
+
+    // Only the browser is open: cycling from main opens it, cycling again
+    // minimizes it back to the ball.
+    manager.showBrowser();
+    var stop = await manager.cycleOverlay();
+    expect(stop, FrontWindow.none);
+    expect(session.browser.expanded, isFalse);
+    expect(session.browser.visible, isTrue);
+
+    stop = await manager.cycleOverlay();
+    expect(stop, FrontWindow.browser);
+    expect(session.browser.expanded, isTrue);
+
+    // Terminal and browser both open: browser -> main page -> terminal.
+    await manager.showTerminal();
+    manager.showBrowser();
+    stop = await manager.cycleOverlay();
+    expect(stop, FrontWindow.none);
+    expect(session.browser.expanded, isFalse);
+    expect(session.terminal.expanded, isFalse);
+
+    stop = await manager.cycleOverlay();
+    expect(stop, FrontWindow.terminal);
+    expect(session.terminal.expanded, isTrue);
+    expect(session.browser.expanded, isFalse);
   });
 }
