@@ -13,9 +13,10 @@ import '../workspace/floating_window_header.dart';
 
 /// Chrome-style browser for the host's intranet sites.
 ///
-/// Sites are plain `host:port` forwards through the SSH tunnel: the WebView
-/// loads `http://127.0.0.1:<localPort>` and all traffic leaves the machine
-/// from the server. The navigation page lists the saved sites.
+/// Sites are plain `host:port` forwards through the SSH tunnel: each tab's
+/// WebView loads `http://127.0.0.1:<localPort>` and all traffic leaves the
+/// machine from the server. The navigation page lists the saved sites and
+/// acts as the new-tab page.
 class SiteBrowserPage extends StatefulWidget {
   const SiteBrowserPage({
     super.key,
@@ -29,7 +30,7 @@ class SiteBrowserPage extends StatefulWidget {
   final SiteStore store;
 
   /// The host's current tunnel, or null while it is not connected. Resolved
-  /// per operation so an automatic reconnect never leaves the page forwarding
+  /// per operation so an automatic reconnect never leaves a tab forwarding
   /// through a dead session.
   final TunnelSession? Function() tunnel;
 
@@ -40,14 +41,29 @@ class SiteBrowserPage extends StatefulWidget {
   State<SiteBrowserPage> createState() => _SiteBrowserPageState();
 }
 
+/// One open browser tab: a site plus its own WebView controller.
+class _BrowserTab {
+  _BrowserTab(this.id, this.site);
+
+  final String id;
+  SiteEntry site;
+
+  /// Created on first open; null while the platform view is not available.
+  WebViewController? controller;
+  String address = '';
+  String? error;
+}
+
 class _SiteBrowserPageState extends State<SiteBrowserPage> {
   List<SiteEntry> _sites = const [];
-  bool _home = true;
   bool _loaded = false;
-  SiteEntry? _activeSite;
-  LocalForward? _forward;
-  WebViewController? _controller;
-  String? _loadError;
+  bool _home = true;
+  final List<_BrowserTab> _tabs = [];
+  int _active = -1;
+
+  final Map<String, LocalForward> _forwards = {};
+  final Map<String, int> _forwardRefs = {};
+
   final TextEditingController _omnibox = TextEditingController();
   bool _editingOmnibox = false;
 
@@ -59,8 +75,11 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
 
   @override
   void dispose() {
-    unawaited(_forward?.close());
-    _forward = null;
+    for (final forward in _forwards.values) {
+      unawaited(forward.close());
+    }
+    _forwards.clear();
+    _forwardRefs.clear();
     _omnibox.dispose();
     super.dispose();
   }
@@ -74,7 +93,8 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
     });
   }
 
-  bool get _onSite => !_home && _activeSite != null;
+  _BrowserTab? get _activeTab =>
+      _active >= 0 && _active < _tabs.length ? _tabs[_active] : null;
 
   SiteEntry? _siteForTarget(Uri uri) {
     for (final site in _sites) {
@@ -83,139 +103,161 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
     return null;
   }
 
-  Future<void> _openSite(SiteEntry site, {String? pathOverride}) async {
+  Future<void> _reloadSites() async {
+    final sites = await widget.store.load();
+    if (!mounted) return;
+    setState(() => _sites = sites);
+  }
+
+  Future<void> _openSite(
+    SiteEntry site, {
+    String? pathOverride,
+    bool newTab = false,
+  }) async {
     var entry = site;
     if (entry.localPort == null) {
       entry = await widget.store.upsert(entry);
       await _reloadSites();
     }
-    if (widget.isLocal) {
-      // 本机: no tunnel needed, the traffic already originates here.
-      await _startWebView(entry, entry.targetUri(pathOverride: pathOverride));
-      return;
+
+    // Reuse the existing tab for this site; a new request opens a new one
+    // only when the site has no tab yet.
+    final existing = _tabs.indexWhere((tab) => tab.site.id == entry.id);
+    if (existing >= 0 && !newTab) {
+      setState(() {
+        _active = existing;
+        _home = false;
+      });
+    } else {
+      setState(() {
+        _tabs.add(_BrowserTab(newSiteId('b'), entry));
+        _active = _tabs.length - 1;
+        _home = false;
+      });
     }
+    final tab = _activeTab!;
+
+    try {
+      // Creating the platform controller can fail (no webview); that shows
+      // the error view instead of crashing the page.
+      tab.controller ??= _createController(() => tab);
+      await _acquireForward(tab, entry);
+      final url = widget.isLocal
+          ? entry.targetUri(pathOverride: pathOverride)
+          : entry.localUri(pathOverride: pathOverride);
+      tab.address = _displayAddress(entry, url);
+      _syncOmnibox(tab);
+      await tab.controller?.loadRequest(url);
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          tab.error = AppL10n.t.browserLoadFailed(error.toString());
+        });
+      }
+    }
+  }
+
+  /// Opens (or keeps alive) the tunnel forward backing [entry]'s tab.
+  Future<void> _acquireForward(_BrowserTab tab, SiteEntry entry) async {
+    tab.error = null;
+    if (widget.isLocal) return;
     final tunnel = widget.tunnel();
     if (tunnel == null) {
-      setState(() {
-        _home = false;
-        _activeSite = entry;
-        _loadError = AppL10n.t.connectionNotReady;
-      });
+      throw StateError(AppL10n.t.connectionNotReady);
+    }
+    if (tunnel is! SshTunnelSession) {
+      throw StateError(AppL10n.t.tunnelFailed('forwarding unsupported'));
+    }
+    final refs = _forwardRefs[entry.id] ?? 0;
+    if (refs > 0 && _forwards.containsKey(entry.id)) {
+      _forwardRefs[entry.id] = refs + 1;
       return;
     }
-    try {
-      await _forward?.close();
-      _forward = null;
-      if (tunnel is SshTunnelSession) {
-        _forward = await tunnel.openSiteForward(
-          remoteHost: entry.targetHost,
-          remotePort: entry.targetPort,
-          localPort: entry.localPort!,
-        );
-      } else {
-        throw StateError('forwarding unsupported');
-      }
-      await _startWebView(entry, entry.localUri(pathOverride: pathOverride));
-    } catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _home = false;
-        _activeSite = entry;
-        _loadError = AppL10n.t.browserLoadFailed(error.toString());
-      });
-    }
+    final forward = await tunnel.openSiteForward(
+      remoteHost: entry.targetHost,
+      remotePort: entry.targetPort,
+      localPort: entry.localPort!,
+    );
+    _forwards[entry.id] = forward;
+    _forwardRefs[entry.id] = 1;
   }
 
-  Future<void> _startWebView(SiteEntry site, Uri initialUrl) async {
-    final controller = _controller ??= _createController();
-    setState(() {
-      _home = false;
-      _activeSite = site;
-      _loadError = null;
-      _omnibox.text = site
-          .targetUri(
-            pathOverride:
-                initialUrl.path +
-                (initialUrl.hasQuery ? '?${initialUrl.query}' : ''),
-          )
-          .toString();
-    });
-    await controller.loadRequest(initialUrl);
-  }
-
-  WebViewController _createController() {
+  WebViewController _createController(_BrowserTab Function() tabOf) {
     return WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setNavigationDelegate(
         NavigationDelegate(
-          onNavigationRequest: (request) => _rewrite(request),
+          onNavigationRequest: (request) =>
+              _rewrite(tabOf().site, tabOf().id, request),
           onUrlChange: (change) {
-            if (change.url != null) _updateOmnibox(Uri.parse(change.url!));
+            if (change.url == null) return;
+            final tab = tabOf();
+            tab.address = _displayAddress(tab.site, Uri.parse(change.url!));
+            if (_activeTab?.id == tab.id) _syncOmnibox(tab);
           },
           onWebResourceError: (error) {
             if (error.isForMainFrame == true && error.errorCode != -999) {
-              if (mounted) {
-                setState(() {
-                  _loadError = AppL10n.t.browserLoadFailed(error.description);
-                });
-              }
+              final tab = tabOf();
+              tab.error = AppL10n.t.browserLoadFailed(error.description);
+              if (_activeTab?.id == tab.id && mounted) setState(() {});
             }
           },
         ),
       );
   }
 
-  /// Redirects absolute links back to the site's own intranet host into the
+  /// Redirects absolute links back to the tab's own intranet host into the
   /// local forward, and switches tunnels when the link points at another
   /// saved site.
-  NavigationDecision _rewrite(NavigationRequest request) {
+  NavigationDecision _rewrite(
+    SiteEntry site,
+    String tabId,
+    NavigationRequest request,
+  ) {
     final uri = Uri.tryParse(request.url);
-    if (uri == null || _activeSite == null) return NavigationDecision.navigate;
+    if (uri == null) return NavigationDecision.navigate;
     final other = _siteForTarget(uri);
-    if (other != null && other.id != _activeSite!.id) {
-      unawaited(
-        _openSite(
-          other,
-          pathOverride:
-              '${uri.path}${uri.query.isEmpty ? '' : '?${uri.query}'}',
-        ),
-      );
+    if (other != null && other.id != site.id) {
+      unawaited(_openSite(other, pathOverride: _pathWithQuery(uri)));
       return NavigationDecision.prevent;
     }
-    if (_activeSite!.matchesTarget(uri) && _activeSite!.localPort != null) {
+    if (site.matchesTarget(uri) && site.localPort != null) {
       final rewritten = Uri(
         scheme: 'http',
         host: '127.0.0.1',
-        port: _activeSite!.localPort,
+        port: site.localPort,
         path: uri.path,
         query: uri.query.isEmpty ? null : uri.query,
       );
       if (rewritten.toString() != request.url) {
-        unawaited(_controller?.loadRequest(rewritten));
-        return NavigationDecision.prevent;
+        // 查找触发这次跳转的标签，用它的控制器重载。
+        final index = _tabs.indexWhere((t) => t.site.id == site.id);
+        if (index >= 0) {
+          final controller = _tabs[index].controller;
+          if (controller != null) {
+            unawaited(controller.loadRequest(rewritten));
+            return NavigationDecision.prevent;
+          }
+        }
+        return NavigationDecision.navigate;
       }
     }
     return NavigationDecision.navigate;
   }
 
-  void _updateOmnibox(Uri uri) {
-    if (_editingOmnibox) return;
-    final site = _activeSite;
-    if (site != null && uri.host == '127.0.0.1' && uri.port == site.localPort) {
-      _omnibox.text = site
-          .targetUri(
-            pathOverride: uri.path + (uri.hasQuery ? '?${uri.query}' : ''),
-          )
-          .toString();
-    } else {
-      _omnibox.text = uri.toString();
+  String _pathWithQuery(Uri uri) =>
+      '${uri.path}${uri.query.isEmpty ? '' : '?${uri.query}'}';
+
+  String _displayAddress(SiteEntry site, Uri uri) {
+    if (uri.host == '127.0.0.1' && uri.port == site.localPort) {
+      return site.targetUri(pathOverride: _pathWithQuery(uri)).toString();
     }
+    return uri.toString();
   }
 
-  Future<void> _reloadSites() async {
-    final sites = await widget.store.load();
-    if (!mounted) return;
-    setState(() => _sites = sites);
+  void _syncOmnibox(_BrowserTab tab) {
+    if (_editingOmnibox) return;
+    _omnibox.text = tab.address;
   }
 
   Future<void> _addOrEditSite([SiteEntry? existing]) async {
@@ -227,8 +269,14 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
     final saved = await widget.store.upsert(draft);
     await _reloadSites();
     if (!mounted) return;
-    // 新增后直接打开，省一次点击。
-    if (existing == null) unawaited(_openSite(saved));
+    // 新增后直接开新标签，省一次点击；编辑保持当前标签。
+    if (existing == null) {
+      unawaited(_openSite(saved, newTab: true));
+    } else {
+      final index = _tabs.indexWhere((tab) => tab.site.id == saved.id);
+      if (index >= 0) _tabs[index].site = saved;
+      if (mounted) setState(() {});
+    }
   }
 
   Future<void> _deleteSite(SiteEntry site) async {
@@ -252,18 +300,63 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
     if (confirmed != true) return;
     await widget.store.remove(site.id);
     await _reloadSites();
-    if (_activeSite?.id == site.id) unawaited(_goHome());
+    // Close the site's tabs too.
+    for (var i = _tabs.length - 1; i >= 0; i--) {
+      if (_tabs[i].site.id == site.id) await _closeTab(i);
+    }
   }
 
-  Future<void> _goHome() async {
-    await _forward?.close();
-    _forward = null;
+  Future<void> _closeTab(int index) async {
+    final tab = _tabs[index];
+    final refs = _forwardRefs[tab.site.id] ?? 0;
+    if (refs > 1) {
+      _forwardRefs[tab.site.id] = refs - 1;
+    } else {
+      await _forwards[tab.site.id]?.close();
+      _forwards.remove(tab.site.id);
+      _forwardRefs.remove(tab.site.id);
+    }
     if (!mounted) return;
     setState(() {
-      _home = true;
-      _activeSite = null;
-      _loadError = null;
+      _tabs.removeAt(index);
+      if (_tabs.isEmpty) {
+        _home = true;
+        _active = -1;
+      } else {
+        _active = (_active - 1).clamp(0, _tabs.length - 1);
+      }
     });
+  }
+
+  void _goHome() {
+    setState(() => _home = true);
+  }
+
+  Future<void> _reload() async {
+    final tab = _activeTab;
+    if (tab?.controller case final controller?) {
+      unawaited(controller.reload());
+    }
+  }
+
+  Future<void> _submitOmnibox(String value) async {
+    final text = value.trim();
+    if (text.isEmpty) return;
+    final uri = Uri.tryParse(text.contains('://') ? text : 'http://$text');
+    if (uri == null || uri.host.isEmpty) return;
+    final site = _siteForTarget(uri);
+    if (site != null) {
+      await _openSite(
+        site,
+        pathOverride: _pathWithQuery(uri),
+        newTab: _activeTab?.site.id != site.id,
+      );
+      return;
+    }
+    if (mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(AppL10n.t.siteNotInList)));
+    }
   }
 
   @override
@@ -277,74 +370,126 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
             leadingIcon: Icons.public,
             title: '${AppL10n.t.browserTitle} · ${widget.hostName}',
           ),
-          Container(
-            key: const ValueKey('browser-toolbar'),
-            height: 44,
-            decoration: BoxDecoration(
-              color: scheme.surface,
-              border: Border(
-                bottom: BorderSide(color: scheme.outlineVariant, width: 0.5),
-              ),
-            ),
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: Row(
-              children: [
-                IconButton(
-                  onPressed: _onSite ? () => unawaited(_goHome()) : null,
-                  icon: const Icon(Icons.home_outlined),
-                  iconSize: 20,
-                  tooltip: '',
-                ),
-                Expanded(
-                  child: TextField(
-                    controller: _omnibox,
-                    style: const TextStyle(fontSize: 13),
-                    decoration: const InputDecoration(
-                      isDense: true,
-                      border: OutlineInputBorder(),
-                      contentPadding: EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 8,
-                      ),
-                    ),
-                    onTapOutside: (_) =>
-                        setState(() => _editingOmnibox = false),
-                    onTap: () => setState(() => _editingOmnibox = true),
-                    textInputAction: TextInputAction.go,
-                    onSubmitted: (value) => unawaited(_submitOmnibox(value)),
-                  ),
-                ),
-                IconButton(
-                  onPressed: _onSite ? () => unawaited(_reload()) : null,
-                  icon: const Icon(Icons.refresh),
-                  iconSize: 20,
-                  tooltip: '',
-                ),
-              ],
-            ),
-          ),
+          if (_tabs.isNotEmpty) _tabStrip(context),
+          _omniboxRow(context, scheme),
           Expanded(child: _content(context)),
         ],
       ),
     );
   }
 
-  Widget _content(BuildContext context) {
-    if (_onSite) {
-      if (_loadError != null) {
-        return _errorView(context, _loadError!);
-      }
-      final controller = _controller;
-      if (controller == null) {
-        return const Center(child: CircularProgressIndicator());
-      }
-      return WebViewWidget(controller: controller);
-    }
-    if (!_loaded) return const Center(child: CircularProgressIndicator());
-    return _siteList(context);
+  /// Chrome-like tab strip: one equal-width chip per open tab, plus ＋.
+  Widget _tabStrip(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      height: 34,
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHighest.withValues(alpha: 0.6),
+        border: Border(
+          bottom: BorderSide(color: scheme.outlineVariant, width: 0.5),
+        ),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      child: Row(
+        children: [
+          for (var i = 0; i < _tabs.length; i++)
+            Expanded(
+              child: _TabChip(
+                label: _tabs[i].site.name,
+                active: i == _active && !_home,
+                onTap: () => setState(() {
+                  _active = i;
+                  _home = false;
+                  _syncOmnibox(_tabs[i]);
+                }),
+                onClose: () => unawaited(_closeTab(i)),
+              ),
+            ),
+          IconButton(
+            onPressed: _goHome,
+            icon: const Icon(Icons.add, size: 18),
+            tooltip: '',
+          ),
+        ],
+      ),
+    );
   }
 
-  Widget _errorView(BuildContext context, String message) {
+  Widget _omniboxRow(BuildContext context, ColorScheme scheme) {
+    final tab = _activeTab;
+    return Container(
+      key: const ValueKey('browser-toolbar'),
+      height: 44,
+      decoration: BoxDecoration(
+        color: scheme.surface,
+        border: Border(
+          bottom: BorderSide(color: scheme.outlineVariant, width: 0.5),
+        ),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      child: Row(
+        children: [
+          IconButton(
+            onPressed: tab == null
+                ? null
+                : () async {
+                    final controller = tab.controller;
+                    if (controller != null && await controller.canGoBack()) {
+                      unawaited(controller.goBack());
+                    } else {
+                      _goHome();
+                    }
+                  },
+            icon: const Icon(Icons.arrow_back),
+            iconSize: 20,
+            tooltip: '',
+          ),
+          Expanded(
+            child: TextField(
+              controller: _omnibox,
+              style: const TextStyle(fontSize: 13),
+              decoration: const InputDecoration(
+                isDense: true,
+                border: OutlineInputBorder(),
+                contentPadding: EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
+              ),
+              onTapOutside: (_) => setState(() => _editingOmnibox = false),
+              onTap: () => setState(() => _editingOmnibox = true),
+              textInputAction: TextInputAction.go,
+              onSubmitted: (value) => unawaited(_submitOmnibox(value)),
+            ),
+          ),
+          IconButton(
+            onPressed: tab == null ? null : () => unawaited(_reload()),
+            icon: const Icon(Icons.refresh),
+            iconSize: 20,
+            tooltip: '',
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _content(BuildContext context) {
+    if (!_loaded) return const Center(child: CircularProgressIndicator());
+    if (_home || _activeTab == null) {
+      return _siteList(context);
+    }
+    final tab = _activeTab!;
+    if (tab.error != null) {
+      return _errorView(context, tab, tab.error!);
+    }
+    final controller = tab.controller;
+    if (controller == null) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    return WebViewWidget(controller: controller);
+  }
+
+  Widget _errorView(BuildContext context, _BrowserTab tab, String message) {
     return Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -352,46 +497,13 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
           Text(message, textAlign: TextAlign.center),
           const SizedBox(height: 12),
           FilledButton.icon(
-            onPressed: _activeSite == null
-                ? null
-                : () => unawaited(_openSite(_activeSite!)),
+            onPressed: () => unawaited(_openSite(tab.site)),
             icon: const Icon(Icons.refresh),
             label: Text(AppL10n.t.refresh),
           ),
         ],
       ),
     );
-  }
-
-  Future<void> _reload() async {
-    final controller = _controller;
-    if (controller != null) unawaited(controller.reload());
-  }
-
-  Future<void> _submitOmnibox(String value) async {
-    final text = value.trim();
-    if (text.isEmpty) return;
-    final uri = Uri.tryParse(text.contains('://') ? text : 'http://$text');
-    if (uri == null || uri.host.isEmpty) return;
-    final site = _siteForTarget(uri);
-    if (site != null) {
-      await _openSite(
-        site,
-        pathOverride: '${uri.path}${uri.query.isEmpty ? '' : '?${uri.query}'}',
-      );
-      return;
-    }
-    if (_activeSite != null && _activeSite!.matchesTarget(uri)) {
-      await _openSite(
-        _activeSite!,
-        pathOverride: '${uri.path}${uri.query.isEmpty ? '' : '?${uri.query}'}',
-      );
-      return;
-    }
-    if (mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(AppL10n.t.siteNotInList)));
-    }
   }
 
   Widget _siteList(BuildContext context) {
@@ -467,6 +579,67 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
                 ),
         ),
       ],
+    );
+  }
+}
+
+class _TabChip extends StatelessWidget {
+  const _TabChip({
+    required this.label,
+    required this.active,
+    required this.onTap,
+    required this.onClose,
+  });
+
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 3),
+      child: Material(
+        color: active ? scheme.surface : Colors.transparent,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(6)),
+        ),
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.only(left: 8),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: active
+                          ? scheme.onSurface
+                          : scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+                SizedBox(
+                  width: 26,
+                  height: 26,
+                  child: IconButton(
+                    onPressed: onClose,
+                    icon: const Icon(Icons.close, size: 14),
+                    tooltip: '',
+                    padding: EdgeInsets.zero,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
