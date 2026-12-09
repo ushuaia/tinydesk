@@ -406,6 +406,11 @@ void main() {
     await tester.tap(find.text('Add'));
     await tester.pumpAndSettle();
 
+    // 单标签必须靠左（会话页 tag 的行为），不能居中。
+    final chip = find.text('git.corp.local:8443');
+    expect(chip, findsOneWidget);
+    expect(tester.getTopLeft(chip).dx, lessThan(100));
+
     final sites = await SiteStore(hostId: 'h1').load();
     expect(sites, hasLength(1));
     expect(sites.single.scheme, 'https');

@@ -384,13 +384,10 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
     final scheme = Theme.of(context).colorScheme;
     bool active(int index) => index == _active && !_home;
     return Container(
-      height: 38,
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerHighest.withValues(alpha: 0.6),
-        border: Border(
-          bottom: BorderSide(color: scheme.outlineVariant, width: 0.5),
-        ),
-      ),
+      width: double.infinity,
+      height: 44,
+      color: scheme.surface,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: Row(
@@ -743,10 +740,13 @@ class _BrowserTabChip extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
-                Icons.link,
-                size: 12,
-                color: active ? scheme.primary : scheme.onSurfaceVariant,
+              Container(
+                width: 7,
+                height: 7,
+                decoration: BoxDecoration(
+                  color: active ? scheme.primary : scheme.outlineVariant,
+                  shape: BoxShape.circle,
+                ),
               ),
               const SizedBox(width: 6),
               ConstrainedBox(
@@ -799,24 +799,12 @@ class _NewTabChip extends StatelessWidget {
     return Semantics(
       button: true,
       child: InkWell(
+        borderRadius: BorderRadius.circular(14),
         onTap: onOpen,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 7,
-                height: 7,
-                decoration: BoxDecoration(
-                  color: scheme.outlineVariant,
-                  shape: BoxShape.circle,
-                ),
-              ),
-              const SizedBox(width: 6),
-              Icon(Icons.add, size: 14, color: scheme.onSurfaceVariant),
-            ],
-          ),
+        child: SizedBox(
+          width: 34,
+          height: 34,
+          child: Icon(Icons.add, size: 18, color: scheme.onSurfaceVariant),
         ),
       ),
     );
