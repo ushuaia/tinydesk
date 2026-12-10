@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import '../../core/app_language.dart';
+import '../../data/browser_session.dart';
+import '../../data/browser_sync.dart';
 import '../../data/site_store.dart';
 import '../../ssh/port_forward.dart';
 import '../../ssh/tunnel_session.dart';
@@ -64,6 +66,12 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
   /// already has a tab.
   bool _newTabPending = false;
   final List<_BrowserTab> _tabs = [];
+  late final BrowserSessionStore _sessionStore = BrowserSessionStore(
+    hostId: widget.store.hostId,
+  );
+  BrowserSessionState _session = BrowserSessionState.empty;
+  Timer? _syncTimer;
+  bool _restoring = false;
   int _active = -1;
 
   final Map<String, LocalForward> _forwards = {};
@@ -75,11 +83,16 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
   @override
   void initState() {
     super.initState();
+    _syncTimer = Timer.periodic(
+      const Duration(seconds: 30),
+      (_) => unawaited(_syncNow()),
+    );
     unawaited(_boot());
   }
 
   @override
   void dispose() {
+    _syncTimer?.cancel();
     for (final forward in _forwards.values) {
       unawaited(forward.close());
     }
@@ -91,11 +104,93 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
 
   Future<void> _boot() async {
     final sites = await widget.store.load();
+    final session = await _sessionStore.load();
     if (!mounted) return;
     setState(() {
       _sites = sites;
+      _session = session;
       _loaded = true;
     });
+    if (session.tabs.isNotEmpty) {
+      await _restoreTabs(session);
+    }
+    unawaited(_syncNow());
+  }
+
+  /// Rebuilds the tabs recorded on the host / in the local cache.
+  Future<void> _restoreTabs(BrowserSessionState state) async {
+    _restoring = true;
+    for (final tab in state.tabs) {
+      SiteEntry? site;
+      for (final entry in _sites) {
+        if (entry.id == tab.siteId) {
+          site = entry;
+          break;
+        }
+      }
+      if (site == null) continue;
+      await _openSite(site, pathOverride: tab.path);
+    }
+    _restoring = false;
+    if (!mounted) return;
+    setState(() {
+      _home = _tabs.isEmpty;
+      if (_tabs.isNotEmpty) {
+        _active = state.active.clamp(0, _tabs.length - 1);
+      }
+    });
+    await _persistSession();
+  }
+
+  /// Pull-merge-push sites and the open-tab session with the host.
+  Future<void> _syncNow() async {
+    final tunnel = widget.tunnel();
+    if (tunnel == null) return;
+    try {
+      final result = await BrowserSync(hostId: widget.store.hostId)
+          .sync(tunnel, _session);
+      if (!mounted) return;
+      setState(() => _sites = result.sites);
+      _session = result.session;
+      if (result.sessionChanged &&
+          _tabs.isEmpty &&
+          result.session.tabs.isNotEmpty) {
+        await _restoreTabs(result.session);
+      }
+    } catch (_) {}
+  }
+
+  /// Stores the open tabs locally and on the host.
+  Future<void> _persistSession() async {
+    if (_restoring) return;
+    final state = BrowserSessionState(
+      tabs: [
+        for (final tab in _tabs)
+          BrowserTabState(siteId: tab.site.id, path: _pathOf(tab)),
+      ],
+      active: _active,
+      updatedAt: DateTime.now(),
+    );
+    _session = state;
+    final tunnel = widget.tunnel();
+    if (tunnel == null) {
+      await _sessionStore.save(state);
+      return;
+    }
+    try {
+      await BrowserSync(hostId: widget.store.hostId).pushSession(tunnel, state);
+    } catch (_) {
+      await _sessionStore.save(state);
+    }
+  }
+
+  String _pathOf(_BrowserTab tab) {
+    final uri = Uri.tryParse(tab.address);
+    if (uri == null) return '';
+    if (uri.host == tab.site.targetHost && uri.port == tab.site.targetPort) {
+      return _pathWithQuery(uri);
+    }
+    return _pathWithQuery(uri);
   }
 
   _BrowserTab? get _activeTab =>
@@ -162,6 +257,7 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
         });
       }
     }
+    unawaited(_persistSession());
   }
 
   /// Opens (or keeps alive) the tunnel forward backing [entry]'s tab.
@@ -276,6 +372,7 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
     final saved = await widget.store.upsert(draft);
     await _reloadSites();
     if (!mounted) return;
+    unawaited(_syncNow());
     // 新增后直接开新标签，省一次点击；编辑保持当前标签。
     if (existing == null) {
       unawaited(_openSite(saved, newTab: true));
@@ -311,6 +408,7 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
     for (var i = _tabs.length - 1; i >= 0; i--) {
       if (_tabs[i].site.id == site.id) await _closeTab(i);
     }
+    unawaited(_syncNow());
   }
 
   Future<void> _closeTab(int index) async {
@@ -333,6 +431,7 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
         _active = (_active - 1).clamp(0, _tabs.length - 1);
       }
     });
+    unawaited(_persistSession());
   }
 
   /// ＋: the next site pick opens a fresh tab.
@@ -414,12 +513,15 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
               _BrowserTabChip(
                 label: _tabs[i].site.name,
                 active: active(i),
-                onTap: () => setState(() {
-                  _active = i;
-                  _home = false;
-                  _newTabPending = false;
-                  _syncOmnibox(_tabs[i]);
-                }),
+                onTap: () {
+                  setState(() {
+                    _active = i;
+                    _home = false;
+                    _newTabPending = false;
+                    _syncOmnibox(_tabs[i]);
+                  });
+                  unawaited(_persistSession());
+                },
                 onClose: () => unawaited(_closeTab(i)),
               ),
             ],

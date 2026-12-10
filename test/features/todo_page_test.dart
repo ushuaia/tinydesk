@@ -4,6 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:tinydesk/data/browser_session.dart';
 import 'package:tinydesk/data/site_store.dart';
 import 'package:tinydesk/features/browser/site_browser_page.dart';
 import 'package:tinydesk/data/todo_models.dart';
@@ -57,12 +58,13 @@ Future<void> _dispose(WidgetTester tester) async {
   await tester.pump();
 }
 
-Widget _browserPage(FakeRemoteFs? fs) => MaterialApp(
+Widget _browserPage(FakeRemoteFs? fs, {bool isLocal = false}) => MaterialApp(
   home: Scaffold(
     body: SiteBrowserPage(
       hostName: 'dev',
       store: SiteStore(hostId: 'h1'),
       tunnel: () => fs,
+      isLocal: isLocal,
     ),
   ),
 );
@@ -456,6 +458,44 @@ void main() {
     await tester.tap(find.byType(ListTile).first);
     await tester.pumpAndSettle();
 
+    expect(find.byIcon(Icons.close), findsNWidgets(2));
+    await _dispose(tester);
+  });
+
+  testWidgets('open tabs are restored from the synced session', (tester) async {
+    final store = SiteStore(hostId: 'h1');
+    final a = await store.upsert(
+      const SiteEntry(
+        id: 'a',
+        name: 'Grafana',
+        targetHost: '192.168.1.10',
+        targetPort: 3000,
+      ),
+    );
+    final b = await store.upsert(
+      const SiteEntry(
+        id: 'b',
+        name: 'Jupyter',
+        targetHost: '192.168.1.11',
+        targetPort: 8888,
+      ),
+    );
+    await BrowserSessionStore(hostId: 'h1').save(
+      BrowserSessionState(
+        tabs: [
+          BrowserTabState(siteId: a.id, path: '/d/1'),
+          BrowserTabState(siteId: b.id),
+        ],
+        active: 1,
+        updatedAt: DateTime.now(),
+      ),
+    );
+
+    await tester.pumpWidget(_browserPage(null, isLocal: true));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Grafana'), findsOneWidget);
+    expect(find.text('Jupyter'), findsOneWidget);
     expect(find.byIcon(Icons.close), findsNWidgets(2));
     await _dispose(tester);
   });

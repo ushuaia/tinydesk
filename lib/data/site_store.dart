@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../ssh/tunnel_session.dart';
+
 /// One intranet site the user wants to open through the host's SSH tunnel.
 class SiteEntry {
   const SiteEntry({
@@ -12,6 +14,8 @@ class SiteEntry {
     required this.targetPort,
     this.path = '',
     this.localPort,
+    this.updatedAt,
+    this.deleted = false,
   });
 
   final String id;
@@ -30,6 +34,14 @@ class SiteEntry {
   /// Local loopback port the tunnel listens on. Assigned on first open so
   /// restarts keep the same address (and its cookies).
   final int? localPort;
+
+  /// Last edit time, used to merge this device with the host's copy.
+  final DateTime? updatedAt;
+
+  /// Soft delete so an offline device cannot resurrect a removed site.
+  final bool deleted;
+
+  DateTime get stamp => updatedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
 
   /// The URL the WebView loads, `http://127.0.0.1:<localPort><path>`.
   Uri localUri({String? pathOverride}) {
@@ -57,6 +69,8 @@ class SiteEntry {
     int? targetPort,
     String? path,
     int? localPort,
+    DateTime? updatedAt,
+    bool? deleted,
   }) {
     return SiteEntry(
       id: id,
@@ -66,6 +80,8 @@ class SiteEntry {
       targetPort: targetPort ?? this.targetPort,
       path: path ?? this.path,
       localPort: localPort ?? this.localPort,
+      updatedAt: updatedAt ?? this.updatedAt,
+      deleted: deleted ?? this.deleted,
     );
   }
 
@@ -77,6 +93,8 @@ class SiteEntry {
     'targetPort': targetPort,
     'path': path,
     'localPort': localPort,
+    'updatedAt': updatedAt?.toUtc().toIso8601String(),
+    'deleted': deleted,
   };
 
   static SiteEntry? fromJson(Object? raw) {
@@ -101,11 +119,34 @@ class SiteEntry {
       targetPort: targetPort,
       path: raw['path'] is String ? raw['path'] as String : '',
       localPort: raw['localPort'] is int ? raw['localPort'] as int : null,
+      updatedAt: DateTime.tryParse('${raw['updatedAt'] ?? ''}'),
+      deleted: raw['deleted'] == true,
     );
   }
 }
 
-/// Per-host list of intranet sites, stored on the device.
+/// Per-id merge: newer edit wins, a tombstone wins ties.
+List<SiteEntry> mergeSites(List<SiteEntry> local, List<SiteEntry> remote) {
+  final merged = <String, SiteEntry>{};
+  for (final site in [...local, ...remote]) {
+    final current = merged[site.id];
+    if (current == null || _siteWins(site, current)) {
+      merged[site.id] = site;
+    }
+  }
+  final out = merged.values.toList()..sort((a, b) => a.name.compareTo(b.name));
+  return out;
+}
+
+bool _siteWins(SiteEntry candidate, SiteEntry current) {
+  if (candidate.stamp.isAfter(current.stamp)) return true;
+  return candidate.stamp == current.stamp &&
+      candidate.deleted &&
+      !current.deleted;
+}
+
+/// Per-host list of intranet sites, stored on the device and synced with the
+/// host's `~/.tinydesk/browser/sites.json`.
 class SiteStore {
   SiteStore({required this.hostId});
 
@@ -117,7 +158,8 @@ class SiteStore {
   /// opencode ports (49375+).
   static const _portStart = 49390;
 
-  Future<List<SiteEntry>> load() async {
+  /// Every entry, tombstones included (for merging with other devices).
+  Future<List<SiteEntry>> all() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString('$_prefix$hostId');
@@ -128,6 +170,15 @@ class SiteStore {
     } catch (_) {
       return const [];
     }
+  }
+
+  /// The visible list.
+  Future<List<SiteEntry>> load() async {
+    final sites = await all();
+    return [
+      for (final site in sites)
+        if (!site.deleted) site,
+    ];
   }
 
   Future<void> save(List<SiteEntry> sites) async {
@@ -145,7 +196,11 @@ class SiteStore {
     final localPort =
         site.localPort ??
         _nextPort(sites.where((entry) => entry.id != site.id));
-    final entry = site.copyWith(localPort: localPort);
+    final entry = site.copyWith(
+      localPort: localPort,
+      updatedAt: DateTime.now(),
+      deleted: false,
+    );
     if (index >= 0) {
       sites[index] = entry;
     } else {
@@ -156,11 +211,68 @@ class SiteStore {
   }
 
   Future<void> remove(String id) async {
-    final sites = await load();
-    await save([
-      for (final entry in sites)
-        if (entry.id != id) entry,
-    ]);
+    final sites = await all();
+    final index = sites.indexWhere((entry) => entry.id == id);
+    if (index < 0) return;
+    sites[index] = sites[index].copyWith(
+      deleted: true,
+      updatedAt: DateTime.now(),
+    );
+    await save(sites);
+  }
+
+  /// Pull-merge-push the site list with the host's
+  /// `~/.tinydesk/browser/sites.json`. Returns the merged visible list.
+  Future<List<SiteEntry>> syncRemote(TunnelSession session) async {
+    final local = await all();
+    List<SiteEntry> remote = const [];
+    var remoteExists = false;
+    var dir = '';
+    try {
+      final home = await session.homeDirectory();
+      dir = home;
+      for (final part in _rootSuffix.split('/').where((p) => p.isNotEmpty)) {
+        dir = dir.endsWith('/') ? '$dir$part' : '$dir/$part';
+        await session.createDirectory(dir);
+      }
+      final raw = await session.readText('$dir/sites.json');
+      remoteExists = true;
+      final decoded = jsonDecode(raw);
+      if (decoded is Map && decoded['sites'] is List) {
+        remote = [
+          for (final entry in decoded['sites'] as List)
+            ?SiteEntry.fromJson(entry),
+        ];
+      }
+    } catch (_) {
+      // Missing file/dir or offline: local wins for now.
+    }
+    final merged = mergeSites(local, remote);
+    if (!remoteExists || _canonical(remote) != _canonical(merged)) {
+      try {
+        final home = await session.homeDirectory();
+        final path = '$home/$_rootSuffix/sites.json';
+        await session.writeText(
+          path,
+          jsonEncode({
+            'version': 1,
+            'sites': [for (final site in merged) site.toJson()],
+          }),
+        );
+      } catch (_) {}
+    }
+    await save(merged);
+    return [
+      for (final site in merged)
+        if (!site.deleted) site,
+    ];
+  }
+
+  static const _rootSuffix = '.tinydesk/browser';
+
+  String _canonical(List<SiteEntry> sites) {
+    final sorted = [...sites]..sort((a, b) => a.id.compareTo(b.id));
+    return jsonEncode([for (final site in sorted) site.toJson()]);
   }
 
   int _nextPort(Iterable<SiteEntry> others) {
