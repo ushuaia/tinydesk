@@ -220,7 +220,8 @@ class _RemoteFileBrowserPageState extends State<RemoteFileBrowserPage> {
       }
     });
     _persistOpenDocs();
-    if (mounted) _treeRefreshToken++;
+    // Closing a tab never touches the remote filesystem, so there is no need
+    // to re-list the tree (the 5s mtime auto-sync covers real changes).
   }
 
 
