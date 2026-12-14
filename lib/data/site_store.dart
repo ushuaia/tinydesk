@@ -45,17 +45,46 @@ class SiteEntry {
 
   /// The URL the WebView loads, `http://127.0.0.1:<localPort><path>`.
   Uri localUri({String? pathOverride}) {
-    final port = localPort ?? 0;
-    final p = (pathOverride ?? path);
-    final clean = p.isEmpty || p.startsWith('/') ? p : '/$p';
-    return Uri(scheme: 'http', host: '127.0.0.1', port: port, path: clean);
+    return _buildUri(
+      scheme: 'http',
+      host: '127.0.0.1',
+      port: localPort ?? 0,
+      rawPath: pathOverride ?? path,
+    );
   }
 
   /// The real intranet address, for display in the omnibox.
   Uri targetUri({String? pathOverride}) {
-    final p = pathOverride ?? path;
-    final clean = p.isEmpty || p.startsWith('/') ? p : '/$p';
-    return Uri(scheme: scheme, host: targetHost, port: targetPort, path: clean);
+    return _buildUri(
+      scheme: scheme,
+      host: targetHost,
+      port: targetPort,
+      rawPath: pathOverride ?? path,
+    );
+  }
+
+  /// [rawPath] may carry a query (`/vnc.html?autoconnect=1`). Split it before
+  /// building the URI, otherwise `Uri(path: ...)` percent-encodes the `?` into
+  /// the path (`%3F`) and the server looks for a file that does not exist.
+  static Uri _buildUri({
+    required String scheme,
+    required String host,
+    required int port,
+    required String rawPath,
+  }) {
+    final clean = rawPath.isEmpty || rawPath.startsWith('/')
+        ? rawPath
+        : '/$rawPath';
+    final queryIndex = clean.indexOf('?');
+    final pathPart = queryIndex < 0 ? clean : clean.substring(0, queryIndex);
+    final queryPart = queryIndex < 0 ? '' : clean.substring(queryIndex + 1);
+    return Uri(
+      scheme: scheme,
+      host: host,
+      port: port,
+      path: pathPart,
+      query: queryPart.isEmpty ? null : queryPart,
+    );
   }
 
   /// True when [uri] points at this site's real target.

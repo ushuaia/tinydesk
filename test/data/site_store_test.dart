@@ -73,4 +73,43 @@ void main() {
     final all = await SiteStore(hostId: 'h1').load();
     expect(all.map((s) => s.id), ['s2']);
   });
+
+  test('a path override keeps its query out of the encoded path', () {
+    final entry = site(path: '/vnc.html', localPort: 49391);
+
+    final local = entry.localUri(
+      pathOverride: '/vnc.html?autoconnect=1&resize=scale',
+    );
+
+    expect(
+      local.toString(),
+      'http://127.0.0.1:49391/vnc.html?autoconnect=1&resize=scale',
+    );
+    expect(local.path, '/vnc.html');
+    expect(local.query, 'autoconnect=1&resize=scale');
+  });
+
+  test('the target URL keeps its query too', () {
+    final entry = site(path: '/vnc.html', localPort: 49391);
+
+    final target = entry.targetUri(
+      pathOverride: '/vnc.html?autoconnect=1&resize=scale',
+    );
+
+    expect(
+      target.toString(),
+      'http://192.168.1.10:3000/vnc.html?autoconnect=1&resize=scale',
+    );
+    expect(target.path, '/vnc.html');
+    expect(target.query, 'autoconnect=1&resize=scale');
+  });
+
+  test('a bare path override still gets a leading slash', () {
+    final entry = site(localPort: 49391);
+
+    final local = entry.localUri(pathOverride: 'd/1?tab=todos');
+
+    expect(local.path, '/d/1');
+    expect(local.query, 'tab=todos');
+  });
 }
