@@ -1417,6 +1417,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get browserBackHome => 'Back to the site list';
 
   @override
+  String get browserOmniboxHint => 'Type a site address';
+
+  @override
   String get siteDeleteTitle => 'Delete site?';
 
   @override

@@ -828,6 +828,7 @@
   "siteTargetSuffix": "",
   "siteNotInList": "This address is not in the site list — add it first",
   "browserBackHome": "Back to the site list",
+  "browserOmniboxHint": "Type a site address",
   "siteDeleteTitle": "Delete site?",
   "siteDeleteBody": "The site “{name}” is removed from the list.",
   "browserLoadFailed": "Page failed to load: {detail}",

@@ -462,6 +462,54 @@ void main() {
     await _dispose(tester);
   });
 
+  testWidgets('browser toolbar keeps nav buttons left of the address pill', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_browserPage(null));
+    await tester.pumpAndSettle();
+
+    final toolbar = find.byKey(const ValueKey('browser-toolbar'));
+    expect(toolbar, findsOneWidget);
+
+    final back = find.descendant(
+      of: toolbar,
+      matching: find.byIcon(Icons.arrow_back),
+    );
+    final forward = find.descendant(
+      of: toolbar,
+      matching: find.byIcon(Icons.arrow_forward),
+    );
+    final reload = find.descendant(
+      of: toolbar,
+      matching: find.byIcon(Icons.refresh),
+    );
+    final address = find.descendant(
+      of: toolbar,
+      matching: find.byType(TextField),
+    );
+
+    expect(back, findsOneWidget);
+    expect(forward, findsOneWidget);
+    expect(reload, findsOneWidget);
+    expect(address, findsOneWidget);
+
+    // Chrome order: ← → ⟳ [address pill].
+    final backX = tester.getCenter(back).dx;
+    final forwardX = tester.getCenter(forward).dx;
+    final reloadX = tester.getCenter(reload).dx;
+    final addressLeft = tester.getTopLeft(address).dx;
+    expect(backX, lessThan(forwardX));
+    expect(forwardX, lessThan(reloadX));
+    expect(reloadX, lessThan(addressLeft));
+
+    // The address bar is a pill with a search icon and a hint.
+    expect(
+      find.descendant(of: toolbar, matching: find.byIcon(Icons.search)),
+      findsOneWidget,
+    );
+    expect(find.text('Type a site address'), findsOneWidget);
+  });
+
   testWidgets('open tabs are restored from the synced session', (tester) async {
     final store = SiteStore(hostId: 'h1');
     final a = await store.upsert(

@@ -54,6 +54,9 @@ class _BrowserTab {
   WebViewController? controller;
   String address = '';
   String? error;
+
+  /// Whether the WebView has forward history; refreshed on every URL change.
+  bool canGoForward = false;
 }
 
 class _SiteBrowserPageState extends State<SiteBrowserPage> {
@@ -297,6 +300,7 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
             final tab = tabOf();
             tab.address = _displayAddress(tab.site, Uri.parse(change.url!));
             if (_activeTab?.id == tab.id) _syncOmnibox(tab);
+            _refreshForwardState(tab);
           },
           onWebResourceError: (error) {
             if (error.isForMainFrame == true && error.errorCode != -999) {
@@ -361,6 +365,22 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
   void _syncOmnibox(_BrowserTab tab) {
     if (_editingOmnibox) return;
     _omnibox.text = tab.address;
+  }
+
+  /// Asks the WebView whether it has forward history; the delegate does not
+  /// report it, so refresh it whenever the URL changes.
+  void _refreshForwardState(_BrowserTab tab) {
+    final controller = tab.controller;
+    if (controller == null) return;
+    unawaited(
+      controller
+          .canGoForward()
+          .then((value) {
+            if (!mounted || tab.canGoForward == value) return;
+            setState(() => tab.canGoForward = value);
+          })
+          .catchError((_) {}),
+    );
   }
 
   Future<void> _addOrEditSite([SiteEntry? existing]) async {
@@ -535,8 +555,11 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
     );
   }
 
+  /// Chrome-style toolbar: ← → ⟳ on the left, a rounded address pill to
+  /// their right.
   Widget _omniboxRow(BuildContext context, ColorScheme scheme) {
     final tab = _activeTab;
+    final controller = tab?.controller;
     return Container(
       key: const ValueKey('browser-toolbar'),
       height: 44,
@@ -546,49 +569,105 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
           bottom: BorderSide(color: scheme.outlineVariant, width: 0.5),
         ),
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 6),
       child: Row(
         children: [
-          IconButton(
+          _navButton(
+            scheme,
+            key: const ValueKey('browser-back'),
+            icon: Icons.arrow_back,
             onPressed: tab == null
                 ? null
                 : () async {
-                    final controller = tab.controller;
                     if (controller != null && await controller.canGoBack()) {
                       unawaited(controller.goBack());
                     } else {
                       _goHome();
                     }
                   },
-            icon: const Icon(Icons.arrow_back),
-            iconSize: 20,
-            tooltip: '',
           ),
+          _navButton(
+            scheme,
+            key: const ValueKey('browser-forward'),
+            icon: Icons.arrow_forward,
+            onPressed: tab == null || !tab.canGoForward
+                ? null
+                : () async {
+                    if (controller != null && await controller.canGoForward()) {
+                      unawaited(controller.goForward());
+                    }
+                  },
+          ),
+          _navButton(
+            scheme,
+            key: const ValueKey('browser-reload'),
+            icon: Icons.refresh,
+            onPressed: tab == null ? null : () => unawaited(_reload()),
+          ),
+          const SizedBox(width: 4),
           Expanded(
-            child: TextField(
-              controller: _omnibox,
-              style: const TextStyle(fontSize: 13),
-              decoration: const InputDecoration(
-                isDense: true,
-                border: OutlineInputBorder(),
-                contentPadding: EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 8,
-                ),
+            child: Container(
+              height: 34,
+              decoration: BoxDecoration(
+                color: scheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(17),
               ),
-              onTapOutside: (_) => setState(() => _editingOmnibox = false),
-              onTap: () => setState(() => _editingOmnibox = true),
-              textInputAction: TextInputAction.go,
-              onSubmitted: (value) => unawaited(_submitOmnibox(value)),
+              child: TextField(
+                controller: _omnibox,
+                style: const TextStyle(fontSize: 13),
+                textAlignVertical: TextAlignVertical.center,
+                decoration: InputDecoration(
+                  isDense: true,
+                  border: InputBorder.none,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 8),
+                  prefixIcon: Icon(
+                    Icons.search,
+                    size: 17,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                  prefixIconConstraints: const BoxConstraints(
+                    minWidth: 34,
+                    minHeight: 34,
+                  ),
+                  hintText: AppL10n.t.browserOmniboxHint,
+                  hintStyle: TextStyle(
+                    fontSize: 13,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+                onTapOutside: (_) => setState(() => _editingOmnibox = false),
+                onTap: () => setState(() => _editingOmnibox = true),
+                textInputAction: TextInputAction.go,
+                onSubmitted: (value) => unawaited(_submitOmnibox(value)),
+              ),
             ),
           ),
-          IconButton(
-            onPressed: tab == null ? null : () => unawaited(_reload()),
-            icon: const Icon(Icons.refresh),
-            iconSize: 20,
-            tooltip: '',
-          ),
         ],
+      ),
+    );
+  }
+
+  Widget _navButton(
+    ColorScheme scheme, {
+    required Key key,
+    required IconData icon,
+    required VoidCallback? onPressed,
+  }) {
+    return IconButton(
+      key: key,
+      onPressed: onPressed,
+      icon: Icon(icon),
+      tooltip: '',
+      style: IconButton.styleFrom(
+        foregroundColor: scheme.onSurfaceVariant,
+        disabledForegroundColor: scheme.onSurfaceVariant.withValues(
+          alpha: 0.38,
+        ),
+        iconSize: 20,
+        padding: EdgeInsets.zero,
+        minimumSize: const Size(36, 36),
+        fixedSize: const Size(36, 36),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       ),
     );
   }

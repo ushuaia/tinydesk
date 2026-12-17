@@ -2546,6 +2546,12 @@ abstract class AppLocalizations {
   /// **'Back to the site list'**
   String get browserBackHome;
 
+  /// No description provided for @browserOmniboxHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Type a site address'**
+  String get browserOmniboxHint;
+
   /// No description provided for @siteDeleteTitle.
   ///
   /// In en, this message translates to:

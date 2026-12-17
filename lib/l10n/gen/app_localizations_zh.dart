@@ -1356,6 +1356,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get browserBackHome => '返回导航页';
 
   @override
+  String get browserOmniboxHint => '输入站点地址';
+
+  @override
   String get siteDeleteTitle => '删除站点？';
 
   @override
