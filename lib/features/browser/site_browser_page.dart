@@ -81,7 +81,7 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
   final Map<String, int> _forwardRefs = {};
 
   final TextEditingController _omnibox = TextEditingController();
-  bool _editingOmnibox = false;
+  final FocusNode _omniboxFocus = FocusNode(debugLabel: 'browser omnibox');
 
   @override
   void initState() {
@@ -102,6 +102,7 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
     _forwards.clear();
     _forwardRefs.clear();
     _omnibox.dispose();
+    _omniboxFocus.dispose();
     super.dispose();
   }
 
@@ -142,6 +143,7 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
         _active = state.active.clamp(0, _tabs.length - 1);
       }
     });
+    _syncOmniboxToActive();
     await _persistSession();
   }
 
@@ -241,17 +243,17 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
       });
     }
     final tab = _activeTab!;
+    final url = widget.isLocal
+        ? entry.targetUri(pathOverride: pathOverride)
+        : entry.localUri(pathOverride: pathOverride);
+    tab.address = _displayAddress(entry, url);
+    _syncOmnibox(tab);
 
     try {
       // Creating the platform controller can fail (no webview); that shows
       // the error view instead of crashing the page.
       tab.controller ??= _createController(() => tab);
       await _acquireForward(tab, entry);
-      final url = widget.isLocal
-          ? entry.targetUri(pathOverride: pathOverride)
-          : entry.localUri(pathOverride: pathOverride);
-      tab.address = _displayAddress(entry, url);
-      _syncOmnibox(tab);
       await tab.controller?.loadRequest(url);
     } catch (error) {
       if (mounted) {
@@ -363,8 +365,17 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
   }
 
   void _syncOmnibox(_BrowserTab tab) {
-    if (_editingOmnibox) return;
+    // While the user is typing in the address bar, leave their text alone.
+    if (_omniboxFocus.hasFocus) return;
     _omnibox.text = tab.address;
+  }
+
+  /// Keeps the address bar mirroring the visible tab; the navigation page has
+  /// no address, so it is cleared there.
+  void _syncOmniboxToActive() {
+    _omniboxFocus.unfocus();
+    final text = _home ? '' : _activeTab?.address ?? '';
+    if (_omnibox.text != text) _omnibox.text = text;
   }
 
   /// Asks the WebView whether it has forward history; the delegate does not
@@ -447,10 +458,13 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
       if (_tabs.isEmpty) {
         _home = true;
         _active = -1;
-      } else {
+      } else if (index < _active) {
+        _active--;
+      } else if (index == _active) {
         _active = (_active - 1).clamp(0, _tabs.length - 1);
       }
     });
+    _syncOmniboxToActive();
     unawaited(_persistSession());
   }
 
@@ -460,11 +474,13 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
       _home = true;
       _newTabPending = true;
     });
+    _syncOmniboxToActive();
   }
 
   /// Returning to the navigation page without creating a tab.
   void _goHome() {
     setState(() => _home = true);
+    _syncOmniboxToActive();
   }
 
   Future<void> _reload() async {
@@ -477,6 +493,7 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
   Future<void> _submitOmnibox(String value) async {
     final text = value.trim();
     if (text.isEmpty) return;
+    _omniboxFocus.unfocus();
     final uri = Uri.tryParse(text.contains('://') ? text : 'http://$text');
     if (uri == null || uri.host.isEmpty) return;
     final site = _siteForTarget(uri);
@@ -538,8 +555,8 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
                     _active = i;
                     _home = false;
                     _newTabPending = false;
-                    _syncOmnibox(_tabs[i]);
                   });
+                  _syncOmniboxToActive();
                   unawaited(_persistSession());
                 },
                 onClose: () => unawaited(_closeTab(i)),
@@ -614,20 +631,17 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
               ),
               child: TextField(
                 controller: _omnibox,
+                focusNode: _omniboxFocus,
                 style: const TextStyle(fontSize: 13),
                 textAlignVertical: TextAlignVertical.center,
                 decoration: InputDecoration(
                   isDense: true,
                   border: InputBorder.none,
-                  contentPadding: const EdgeInsets.symmetric(vertical: 8),
-                  prefixIcon: Icon(
-                    Icons.search,
-                    size: 17,
-                    color: scheme.onSurfaceVariant,
-                  ),
-                  prefixIconConstraints: const BoxConstraints(
-                    minWidth: 34,
-                    minHeight: 34,
+                  // Room on both sides so long URLs do not run into the pill's
+                  // rounded edges.
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 8,
                   ),
                   hintText: AppL10n.t.browserOmniboxHint,
                   hintStyle: TextStyle(
@@ -635,8 +649,7 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
                     color: scheme.onSurfaceVariant,
                   ),
                 ),
-                onTapOutside: (_) => setState(() => _editingOmnibox = false),
-                onTap: () => setState(() => _editingOmnibox = true),
+                onTapOutside: (_) => _omniboxFocus.unfocus(),
                 textInputAction: TextInputAction.go,
                 onSubmitted: (value) => unawaited(_submitOmnibox(value)),
               ),

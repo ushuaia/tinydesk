@@ -502,12 +502,95 @@ void main() {
     expect(forwardX, lessThan(reloadX));
     expect(reloadX, lessThan(addressLeft));
 
-    // The address bar is a pill with a search icon and a hint.
+    // The address bar is a pill with a hint and no search icon: the browser
+    // only opens saved sites, it does not search.
     expect(
       find.descendant(of: toolbar, matching: find.byIcon(Icons.search)),
-      findsOneWidget,
+      findsNothing,
     );
     expect(find.text('Type a site address'), findsOneWidget);
+  });
+
+  testWidgets('a new tab page clears the address bar', (tester) async {
+    await tester.pumpWidget(_browserPage(null));
+    await tester.pumpAndSettle();
+
+    final omnibox = find.descendant(
+      of: find.byKey(const ValueKey('browser-toolbar')),
+      matching: find.byType(TextField),
+    );
+    String address() => tester.widget<TextField>(omnibox).controller!.text;
+
+    await tester.tap(find.byKey(const ValueKey('browser-add-site')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).at(1), '192.168.1.10:3000');
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+    expect(address(), 'http://192.168.1.10:3000');
+
+    // ＋ shows the navigation page: the address bar must be empty.
+    await tester.tap(find.byKey(const ValueKey('browser-new-tab')));
+    await tester.pumpAndSettle();
+    expect(address(), isEmpty);
+  });
+
+  testWidgets('switching or closing tabs keeps the address bar in sync', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_browserPage(null));
+    await tester.pumpAndSettle();
+
+    final omnibox = find.descendant(
+      of: find.byKey(const ValueKey('browser-toolbar')),
+      matching: find.byType(TextField),
+    );
+    String address() => tester.widget<TextField>(omnibox).controller!.text;
+
+    Future<void> addSite(String url, String name) async {
+      await tester.tap(find.byKey(const ValueKey('browser-add-site')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).at(1), url);
+      await tester.enterText(find.byType(TextField).at(2), name);
+      await tester.tap(find.text('Add'));
+      await tester.pumpAndSettle();
+    }
+
+    await addSite('192.168.1.10:3000', 'Grafana');
+    await tester.tap(find.byKey(const ValueKey('browser-new-tab')));
+    await tester.pumpAndSettle();
+    await addSite('192.168.1.11:8888', 'Jupyter');
+    expect(address(), 'http://192.168.1.11:8888');
+
+    // Switching to the first tab shows its address.
+    await tester.tap(find.text('Grafana'));
+    await tester.pumpAndSettle();
+    expect(address(), 'http://192.168.1.10:3000');
+
+    // Closing the Jupyter tab keeps Grafana's address.
+    await tester.tap(find.byIcon(Icons.close).at(1));
+    await tester.pumpAndSettle();
+    expect(address(), 'http://192.168.1.10:3000');
+
+    // Closing the last tab returns to the navigation page, empty address bar.
+    await tester.tap(find.byIcon(Icons.close).first);
+    await tester.pumpAndSettle();
+    expect(address(), isEmpty);
+  });
+
+  testWidgets('the address pill keeps room on the right for long URLs', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_browserPage(null));
+    await tester.pumpAndSettle();
+
+    final field = tester.widget<TextField>(
+      find.descendant(
+        of: find.byKey(const ValueKey('browser-toolbar')),
+        matching: find.byType(TextField),
+      ),
+    );
+    final padding = field.decoration!.contentPadding! as EdgeInsets;
+    expect(padding.right, greaterThanOrEqualTo(12));
   });
 
   testWidgets('open tabs are restored from the synced session', (tester) async {
