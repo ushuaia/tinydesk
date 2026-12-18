@@ -67,15 +67,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(SiteBrowserPage), findsOneWidget);
 
+    // The page is wired to the host's connection so a refresh can reconnect.
+    final page = tester.widget<SiteBrowserPage>(find.byType(SiteBrowserPage));
+    expect(page.connection, same(session.connection));
+    expect(page.onReconnect, isNotNull);
+
     // Minimize to the ball: the page subtree must stay mounted (offstage) so
     // the open site and its forward survive the round trip.
     controller.minimize();
     await tester.pump();
     // One 🌐 on the ball + one in the (offstage) page header.
     expect(find.byIcon(Icons.public, skipOffstage: false), findsNWidgets(2));
-    expect(
-      find.byType(SiteBrowserPage, skipOffstage: false),
-      findsOneWidget,
-    );
+    expect(find.byType(SiteBrowserPage, skipOffstage: false), findsOneWidget);
   });
 }

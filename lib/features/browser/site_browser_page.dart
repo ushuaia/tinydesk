@@ -6,12 +6,22 @@ import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import '../../core/app_language.dart';
+import '../../core/connection_controller.dart';
+import '../../core/connection_state.dart';
 import '../../data/browser_session.dart';
 import '../../data/browser_sync.dart';
 import '../../data/site_store.dart';
-import '../../ssh/port_forward.dart';
 import '../../ssh/tunnel_session.dart';
 import '../workspace/floating_window_header.dart';
+
+/// Closes a site's local forward listener.
+typedef ForwardCloser = Future<void> Function();
+
+/// Opens the local forward for [site] through [tunnel] and returns its closer.
+typedef SiteForwardOpener = Future<ForwardCloser> Function(
+  TunnelSession tunnel,
+  SiteEntry site,
+);
 
 /// Chrome-style browser for the host's intranet sites.
 ///
@@ -26,6 +36,9 @@ class SiteBrowserPage extends StatefulWidget {
     required this.store,
     required this.tunnel,
     this.isLocal = false,
+    this.connection,
+    this.onReconnect,
+    this.openForward,
   });
 
   final String hostName;
@@ -38,6 +51,18 @@ class SiteBrowserPage extends StatefulWidget {
 
   /// 本机 does not need a tunnel: sites open directly from this machine.
   final bool isLocal;
+
+  /// The host's connection so the page can wait for a reconnect to settle and
+  /// show its failure message. Null on 本机 or when reconnect is unavailable.
+  final ConnectionController? connection;
+
+  /// Starts a fresh connection attempt (the manager's retry) when a refresh
+  /// or retry finds the link down.
+  final Future<void> Function()? onReconnect;
+
+  /// Opens the forwards; defaults to [SshTunnelSession.openSiteForward].
+  /// Overridable so tests can run without a real SSH tunnel.
+  final SiteForwardOpener? openForward;
 
   @override
   State<SiteBrowserPage> createState() => _SiteBrowserPageState();
@@ -55,8 +80,21 @@ class _BrowserTab {
   String address = '';
   String? error;
 
+  /// True while the page is waiting for the tunnel to come back.
+  bool reconnecting = false;
+
   /// Whether the WebView has forward history; refreshed on every URL change.
   bool canGoForward = false;
+}
+
+/// A load failure whose message is shown as-is (no `Bad state:` prefix).
+class _BrowserLoadError implements Exception {
+  const _BrowserLoadError(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
 }
 
 class _SiteBrowserPageState extends State<SiteBrowserPage> {
@@ -77,8 +115,20 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
   bool _restoring = false;
   int _active = -1;
 
-  final Map<String, LocalForward> _forwards = {};
-  final Map<String, int> _forwardRefs = {};
+  /// Live forwards by site id, all opened on [_forwardsTunnel].
+  final Map<String, ForwardCloser> _forwards = {};
+  TunnelSession? _forwardsTunnel;
+
+  /// Serializes forward mutations so a reconnect racing with a manual
+  /// refresh never binds the same local port twice.
+  Future<void> _forwardOps = Future<void>.value();
+
+  /// Shared in-flight reconnect attempt (concurrent retries await it).
+  Future<void>? _reconnecting;
+
+  /// Last known readiness of [SiteBrowserPage.connection]; a transition to
+  /// ready means a fresh tunnel came up.
+  bool _wasReady = false;
 
   final TextEditingController _omnibox = TextEditingController();
   final FocusNode _omniboxFocus = FocusNode(debugLabel: 'browser omnibox');
@@ -86,6 +136,7 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
   @override
   void initState() {
     super.initState();
+    _attachConnection(widget.connection);
     _syncTimer = Timer.periodic(
       const Duration(seconds: 30),
       (_) => unawaited(_syncNow()),
@@ -94,16 +145,85 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
   }
 
   @override
-  void dispose() {
-    _syncTimer?.cancel();
-    for (final forward in _forwards.values) {
-      unawaited(forward.close());
+  void didUpdateWidget(covariant SiteBrowserPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.connection, widget.connection)) {
+      oldWidget.connection?.removeListener(_onConnectionChanged);
+      _attachConnection(widget.connection);
     }
+  }
+
+  void _attachConnection(ConnectionController? connection) {
+    if (connection == null) {
+      _wasReady = false;
+      return;
+    }
+    _wasReady = connection.state.phase == ConnectionPhase.ready;
+    connection.addListener(_onConnectionChanged);
+  }
+
+  @override
+  void dispose() {
+    widget.connection?.removeListener(_onConnectionChanged);
+    _syncTimer?.cancel();
+    final closers = _forwards.values.toList();
     _forwards.clear();
-    _forwardRefs.clear();
+    _forwardsTunnel = null;
+    for (final close in closers) {
+      unawaited(close());
+    }
     _omnibox.dispose();
     _omniboxFocus.dispose();
     super.dispose();
+  }
+
+  /// A fresh tunnel came up (auto reconnect or foreground resume): rebind
+  /// the forwards and retry the tabs that failed while offline.
+  void _onConnectionChanged() {
+    final connection = widget.connection;
+    if (connection == null) return;
+    final ready = connection.state.phase == ConnectionPhase.ready;
+    final wasReady = _wasReady;
+    _wasReady = ready;
+    if (!ready || wasReady) return;
+    final tunnel = widget.tunnel();
+    if (tunnel == null) return;
+    unawaited(_recoverOnTunnel(tunnel));
+  }
+
+  Future<void> _recoverOnTunnel(TunnelSession tunnel) async {
+    if (widget.isLocal) return;
+    await _serializeForwardOps(() async {
+      if (!mounted) return;
+      if (_forwardsTunnel != null && !identical(_forwardsTunnel, tunnel)) {
+        await _dropForwardsLocked();
+      }
+      _forwardsTunnel = tunnel;
+      final opener = widget.openForward ?? _defaultOpenForward;
+      final seen = <String>{};
+      for (final tab in [..._tabs]) {
+        if (!mounted) return;
+        if (!seen.add(tab.site.id)) continue;
+        if (_forwards.containsKey(tab.site.id)) continue;
+        try {
+          final close = await opener(tunnel, tab.site);
+          if (!mounted || !identical(_forwardsTunnel, tunnel)) {
+            await close();
+            continue;
+          }
+          _forwards[tab.site.id] = close;
+        } catch (_) {
+          // Leave it; the explicit refresh button will try again.
+        }
+      }
+    });
+    // Retry the tabs whose load failed while the link was down.
+    for (final tab in [..._tabs]) {
+      if (!mounted) return;
+      if (tab.error != null && !tab.reconnecting) {
+        await _loadTab(tab);
+      }
+    }
   }
 
   Future<void> _boot() async {
@@ -242,18 +362,25 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
         _home = false;
       });
     }
-    final tab = _activeTab!;
+    await _loadTab(_activeTab!, pathOverride: pathOverride);
+    unawaited(_persistSession());
+  }
+
+  /// Loads [tab]'s site (at [pathOverride] when given): reconnects the tunnel
+  /// if it is down, rebinds a forward from an earlier session, then loads.
+  Future<void> _loadTab(_BrowserTab tab, {String? pathOverride}) async {
+    final entry = tab.site;
     final url = widget.isLocal
         ? entry.targetUri(pathOverride: pathOverride)
         : entry.localUri(pathOverride: pathOverride);
     tab.address = _displayAddress(entry, url);
-    _syncOmnibox(tab);
+    if (_activeTab?.id == tab.id) _syncOmnibox(tab);
 
     try {
+      await _acquireForward(tab, entry);
       // Creating the platform controller can fail (no webview); that shows
       // the error view instead of crashing the page.
       tab.controller ??= _createController(() => tab);
-      await _acquireForward(tab, entry);
       await tab.controller?.loadRequest(url);
     } catch (error) {
       if (mounted) {
@@ -262,32 +389,190 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
         });
       }
     }
-    unawaited(_persistSession());
+    if (mounted) setState(() {});
   }
 
   /// Opens (or keeps alive) the tunnel forward backing [entry]'s tab.
   Future<void> _acquireForward(_BrowserTab tab, SiteEntry entry) async {
     tab.error = null;
     if (widget.isLocal) return;
-    final tunnel = widget.tunnel();
+    final tunnel = await _ensureTunnel(tab);
     if (tunnel == null) {
-      throw StateError(AppL10n.t.connectionNotReady);
+      throw _BrowserLoadError(_connectionMessage());
     }
+    await _serializeForwardOps(() async {
+      // Forwards opened on an earlier session point at a dead client and keep
+      // their local port bound: close them before binding it again.
+      if (_forwardsTunnel != null && !identical(_forwardsTunnel, tunnel)) {
+        await _dropForwardsLocked();
+      }
+      _forwardsTunnel = tunnel;
+      if (_forwards.containsKey(entry.id)) return;
+      final opener = widget.openForward ?? _defaultOpenForward;
+      final close = await opener(tunnel, entry);
+      if (!mounted || !identical(_forwardsTunnel, tunnel)) {
+        try {
+          await close();
+        } catch (_) {}
+        return;
+      }
+      _forwards[entry.id] = close;
+    });
+  }
+
+  /// Runs forward mutations one at a time.
+  Future<T> _serializeForwardOps<T>(Future<T> Function() action) {
+    final result = _forwardOps.then((_) => action());
+    _forwardOps = result.then<void>((_) {}, onError: (_) {});
+    return result;
+  }
+
+  Future<void> _dropForwardsLocked() async {
+    final closers = _forwards.values.toList();
+    _forwards.clear();
+    _forwardsTunnel = null;
+    for (final close in closers) {
+      try {
+        await close();
+      } catch (_) {}
+    }
+  }
+
+  Future<ForwardCloser> _defaultOpenForward(
+    TunnelSession tunnel,
+    SiteEntry site,
+  ) async {
     if (tunnel is! SshTunnelSession) {
-      throw StateError(AppL10n.t.tunnelFailed('forwarding unsupported'));
-    }
-    final refs = _forwardRefs[entry.id] ?? 0;
-    if (refs > 0 && _forwards.containsKey(entry.id)) {
-      _forwardRefs[entry.id] = refs + 1;
-      return;
+      throw _BrowserLoadError(AppL10n.t.tunnelFailed('forwarding unsupported'));
     }
     final forward = await tunnel.openSiteForward(
-      remoteHost: entry.targetHost,
-      remotePort: entry.targetPort,
-      localPort: entry.localPort!,
+      remoteHost: site.targetHost,
+      remotePort: site.targetPort,
+      localPort: site.localPort!,
     );
-    _forwards[entry.id] = forward;
-    _forwardRefs[entry.id] = 1;
+    return forward.close;
+  }
+
+  /// Returns the live tunnel, attempting a reconnect when the link is down.
+  /// [tab] shows the reconnecting state while the attempt is underway.
+  Future<TunnelSession?> _ensureTunnel(_BrowserTab tab) async {
+    final live = widget.tunnel();
+    if (live != null) return live;
+    final connection = widget.connection;
+    final reconnect = widget.onReconnect;
+    if (connection == null || reconnect == null) return null;
+
+    final pending = _reconnecting;
+    if (pending != null) {
+      await pending;
+      return widget.tunnel();
+    }
+    final attempt = _reconnect(connection, reconnect, tab);
+    _reconnecting = attempt;
+    try {
+      await attempt;
+    } finally {
+      if (identical(_reconnecting, attempt)) _reconnecting = null;
+    }
+    return widget.tunnel();
+  }
+
+  Future<void> _reconnect(
+    ConnectionController connection,
+    Future<void> Function() reconnect,
+    _BrowserTab tab,
+  ) async {
+    _setReconnecting(tab, true);
+    try {
+      // If a dial is already underway (startup, auto reconnect, foreground
+      // resume), wait for that one instead of starting a second attempt.
+      if (!_connectionBusy(connection)) {
+        // A failed attempt blocks new dials for [ConnectionController.
+        // retryCooldown]; wait it out so one refresh tap is enough. An
+        // auto-reconnect attempt starting (or a live tunnel appearing)
+        // during the wait ends it early.
+        final cooldown = connection.retryCooldownRemaining;
+        if (cooldown > Duration.zero) {
+          await _waitCooldown(connection, cooldown);
+        }
+        if (!_connectionBusy(connection) && widget.tunnel() == null) {
+          await reconnect();
+        }
+      }
+      await _waitSettled(connection);
+    } finally {
+      _setReconnecting(tab, false);
+    }
+  }
+
+  /// Waits out the retry cooldown unless a dial starts or the tunnel comes
+  /// back sooner.
+  Future<void> _waitCooldown(
+    ConnectionController connection,
+    Duration remaining,
+  ) async {
+    final done = Completer<void>();
+    void listener() {
+      if (widget.tunnel() != null || _connectionBusy(connection)) {
+        if (!done.isCompleted) done.complete();
+      }
+    }
+
+    connection.addListener(listener);
+    final timer = Timer(remaining + const Duration(milliseconds: 50), () {
+      if (!done.isCompleted) done.complete();
+    });
+    try {
+      await done.future;
+    } finally {
+      timer.cancel();
+      connection.removeListener(listener);
+    }
+  }
+
+  static const _settleTimeout = Duration(seconds: 120);
+
+  /// Waits until no dial/probe is in progress (or the safety timeout).
+  Future<void> _waitSettled(ConnectionController connection) async {
+    if (!_connectionBusy(connection)) return;
+    final done = Completer<void>();
+    void listener() {
+      if (!_connectionBusy(connection) && !done.isCompleted) done.complete();
+    }
+
+    connection.addListener(listener);
+    final timer = Timer(_settleTimeout, () {
+      if (!done.isCompleted) done.complete();
+    });
+    try {
+      await done.future;
+    } finally {
+      timer.cancel();
+      connection.removeListener(listener);
+    }
+  }
+
+  static bool _connectionBusy(ConnectionController connection) {
+    if (connection.isConnecting) return true;
+    return switch (connection.state.phase) {
+      ConnectionPhase.authenticating ||
+      ConnectionPhase.sshConnecting ||
+      ConnectionPhase.tunneling ||
+      ConnectionPhase.probing ||
+      ConnectionPhase.startingServer => true,
+      _ => false,
+    };
+  }
+
+  String _connectionMessage() {
+    final message = widget.connection?.state.message;
+    if (message != null && message.trim().isNotEmpty) return message;
+    return AppL10n.t.connectionNotReady;
+  }
+
+  void _setReconnecting(_BrowserTab tab, bool value) {
+    if (!mounted || tab.reconnecting == value) return;
+    setState(() => tab.reconnecting = value);
   }
 
   WebViewController _createController(_BrowserTab Function() tabOf) {
@@ -444,14 +729,6 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
 
   Future<void> _closeTab(int index) async {
     final tab = _tabs[index];
-    final refs = _forwardRefs[tab.site.id] ?? 0;
-    if (refs > 1) {
-      _forwardRefs[tab.site.id] = refs - 1;
-    } else {
-      await _forwards[tab.site.id]?.close();
-      _forwards.remove(tab.site.id);
-      _forwardRefs.remove(tab.site.id);
-    }
     if (!mounted) return;
     setState(() {
       _tabs.removeAt(index);
@@ -465,6 +742,16 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
       }
     });
     _syncOmniboxToActive();
+    if (!_tabs.any((other) => other.site.id == tab.site.id)) {
+      await _serializeForwardOps(() async {
+        final close = _forwards.remove(tab.site.id);
+        if (close != null) {
+          try {
+            await close();
+          } catch (_) {}
+        }
+      });
+    }
     unawaited(_persistSession());
   }
 
@@ -483,11 +770,26 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
     _syncOmniboxToActive();
   }
 
+  /// Toolbar ⟳ and the error page's retry. When the link is down (or the
+  /// forward belongs to an earlier tunnel) this reconnects first, rebinds the
+  /// forward and reloads the tab's current URL.
   Future<void> _reload() async {
     final tab = _activeTab;
-    if (tab?.controller case final controller?) {
-      unawaited(controller.reload());
+    if (tab == null) return;
+    if (widget.isLocal) {
+      if (tab.controller case final controller?) unawaited(controller.reload());
+      return;
     }
+    final tunnel = widget.tunnel();
+    final fresh =
+        tunnel != null &&
+        identical(tunnel, _forwardsTunnel) &&
+        _forwards.containsKey(tab.site.id);
+    if (fresh && tab.error == null && !tab.reconnecting) {
+      if (tab.controller case final controller?) unawaited(controller.reload());
+      return;
+    }
+    await _openSite(tab.site, pathOverride: _pathOf(tab));
   }
 
   Future<void> _submitOmnibox(String value) async {
@@ -691,6 +993,22 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
       return _siteList(context);
     }
     final tab = _activeTab!;
+    if (tab.reconnecting) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(
+              width: 22,
+              height: 22,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+            const SizedBox(height: 10),
+            Text(AppL10n.t.reconnecting),
+          ],
+        ),
+      );
+    }
     if (tab.error != null) {
       return _errorView(context, tab, tab.error!);
     }
@@ -709,7 +1027,7 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
           Text(message, textAlign: TextAlign.center),
           const SizedBox(height: 12),
           FilledButton.icon(
-            onPressed: () => unawaited(_openSite(tab.site)),
+            onPressed: () => unawaited(_reload()),
             icon: const Icon(Icons.refresh),
             label: Text(AppL10n.t.refresh),
           ),

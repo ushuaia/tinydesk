@@ -178,6 +178,8 @@ class _FloatingBrowserHostState extends State<FloatingBrowserHost>
         hostName: session.host.name,
         store: SiteStore(hostId: session.host.id),
         tunnel: () => session.connection.session,
+        connection: session.connection,
+        onReconnect: () => widget.manager.retry(session.host.id),
         isLocal: session.host.isLocal,
       ),
     );

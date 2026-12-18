@@ -32,7 +32,9 @@ class ConnectionController extends ValueNotifier<ConnectionSnapshot> {
       Duration(seconds: 8),
       Duration(seconds: 30),
     ],
+    DateTime Function()? now,
   }) : _opener = opener ?? openSshTunnel,
+       _now = now ?? DateTime.now,
        super(const ConnectionSnapshot(phase: ConnectionPhase.idle));
 
   final Duration connectTimeout;
@@ -51,6 +53,7 @@ class ConnectionController extends ValueNotifier<ConnectionSnapshot> {
   final List<Duration> autoReconnectDelays;
 
   final TunnelOpener _opener;
+  final DateTime Function() _now;
   bool _keepAliveBusy = false;
 
   TunnelSession? _session;
@@ -74,6 +77,19 @@ class ConnectionController extends ValueNotifier<ConnectionSnapshot> {
   ConnectionSnapshot get state => value;
 
   TunnelSession? get session => _session;
+
+  /// Whether a dial/probe attempt is currently in progress.
+  bool get isConnecting => _connecting;
+
+  /// How long a manual retry would still be skipped by [retryCooldown].
+  /// Zero when a retry is allowed right now.
+  Duration get retryCooldownRemaining {
+    final failedAt = _lastFailureAt;
+    if (failedAt == null) return Duration.zero;
+    final elapsed = _now().difference(failedAt);
+    if (elapsed >= retryCooldown) return Duration.zero;
+    return retryCooldown - elapsed;
+  }
 
   set state(ConnectionSnapshot snapshot) {
     if (_disposed) return;
@@ -115,7 +131,7 @@ class ConnectionController extends ValueNotifier<ConnectionSnapshot> {
     required bool automatic,
   }) async {
     if (_connecting) return;
-    final now = DateTime.now();
+    final now = _now();
     if (!automatic &&
         _lastFailureAt != null &&
         now.difference(_lastFailureAt!) < retryCooldown) {
@@ -215,7 +231,7 @@ class ConnectionController extends ValueNotifier<ConnectionSnapshot> {
 
   void _fail(String message, {bool automatic = false, bool stopAuto = false}) {
     if (_manualDisconnect) return;
-    _lastFailureAt = DateTime.now();
+    _lastFailureAt = _now();
     unawaited(_closeSession());
     state = ConnectionSnapshot(phase: ConnectionPhase.failed, message: message);
     if (automatic && !stopAuto) _scheduleAutoReconnect();
@@ -231,7 +247,7 @@ class ConnectionController extends ValueNotifier<ConnectionSnapshot> {
     _keepAliveTimer?.cancel();
     _keepAliveTimer = null;
     await session.close();
-    _lastFailureAt = DateTime.now();
+    _lastFailureAt = _now();
     state = ConnectionSnapshot(
       phase: ConnectionPhase.failed,
       message: AppL10n.t.connectionLost,
