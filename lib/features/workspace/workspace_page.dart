@@ -1,9 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../../core/app_language.dart';
-
-import 'package:webview_flutter/webview_flutter.dart';
-
 import '../../core/connection_state.dart';
 import '../connect/connect_page.dart';
 
@@ -34,7 +31,6 @@ class WorkspacePage extends StatelessWidget {
     this.onBrowser,
     this.onUpgrade,
     this.onTerminal,
-    this.controller,
     this.tabs,
     this.activeHostId,
     this.onSelectTab,
@@ -55,7 +51,6 @@ class WorkspacePage extends StatelessWidget {
   final VoidCallback? onBrowser;
   final VoidCallback? onUpgrade;
   final VoidCallback? onTerminal;
-  final WebViewController? controller;
 
   /// Open sessions shown as switchable chips. When null the toolbar shows
   /// the legacy single [title] label.
@@ -69,8 +64,8 @@ class WorkspacePage extends StatelessWidget {
   /// Opens the host picker (the "+" button after the session chips).
   final VoidCallback? onAddHost;
 
-  /// Custom body (multi-session container); falls back to the legacy
-  /// controller/connect rendering when null.
+  /// Custom body (multi-session container); falls back to the connection
+  /// status view when null.
   final Widget? body;
 
   /// Toolbar visibility flags (hidden for the empty workspace state).
@@ -218,9 +213,6 @@ class WorkspacePage extends StatelessWidget {
         message: snapshot.message ?? AppL10n.t.connectionFailedTitle,
         onRetry: onRetry,
       );
-    }
-    if (controller != null) {
-      return WebViewWidget(controller: controller!);
     }
     return ConnectView(snapshot: snapshot);
   }

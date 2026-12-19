@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/app_language.dart';
 import '../../core/ball_snap.dart';
@@ -10,13 +9,9 @@ import '../../data/site_store.dart';
 import '../../session/app_session_manager.dart';
 import '../../session/browser_controller.dart';
 import '../../session/host_session.dart';
+import '../workspace/floating_ball.dart';
 import '../workspace/floating_window_navigator.dart';
 import 'site_browser_page.dart';
-
-const _ballSize = 56.0;
-const _edge = 12.0;
-const _ballXKey = 'browser.ball.x';
-const _ballYKey = 'browser.ball.y';
 
 /// Root-level host for the floating intranet browser.
 ///
@@ -59,56 +54,41 @@ class _FloatingBrowserHostState extends State<FloatingBrowserHost>
   }
 
   Future<void> _loadBallOffset() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      if (!mounted) return;
-      final x = prefs.getDouble(_ballXKey);
-      final y = prefs.getDouble(_ballYKey);
-      if (x != null && y != null) {
-        setState(() => _ballOffset = Offset(x, y));
-      }
-    } catch (_) {}
+    final offset = await loadFloatingBallOffset('browser');
+    if (!mounted || offset == null) return;
+    setState(() => _ballOffset = offset);
   }
 
   void _snapAndSaveBall(Size screen, EdgeInsets safe) {
     final current = _ballOffset ?? _defaultOffset(screen, safe);
     setState(() {
-      _ballOffset = snapBallToEdge(current, screen, safe, _ballSize);
+      _ballOffset = snapBallToEdge(
+        current,
+        screen,
+        safe,
+        floatingBallSize,
+        edge: floatingBallEdge,
+      );
     });
     unawaited(_saveBallOffset());
   }
 
   Future<void> _saveBallOffset() async {
     final offset = _ballOffset;
-    if (offset == null) return;
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setDouble(_ballXKey, offset.dx);
-      await prefs.setDouble(_ballYKey, offset.dy);
-    } catch (_) {}
+    if (offset != null) await saveFloatingBallOffset('browser', offset);
   }
 
-  Offset _defaultOffset(Size screen, EdgeInsets safe) {
-    return Offset(
-      screen.width - _ballSize - _edge,
-      (screen.height - safe.bottom) * 0.58,
-    );
-  }
+  Offset _defaultOffset(Size screen, EdgeInsets safe) =>
+      defaultFloatingBallOffset(screen, screen.height - safe.bottom, 0.58);
 
   void _dragBall(Offset delta, Size screen, EdgeInsets safe) {
     final current = _ballOffset ?? _defaultOffset(screen, safe);
-    final next = current + delta;
-    final minY = safe.top + _edge;
-    final maxY = math.max(
-      minY,
-      screen.height - safe.bottom - _ballSize - _edge,
-    );
     setState(() {
-      _ballOffset = Offset(
-        next.dx
-            .clamp(_edge, math.max(_edge, screen.width - _ballSize - _edge))
-            .toDouble(),
-        next.dy.clamp(minY, maxY).toDouble(),
+      _ballOffset = clampFloatingBall(
+        current + delta,
+        screen,
+        safe.top,
+        screen.height - safe.bottom,
       );
     });
   }
@@ -190,18 +170,11 @@ class _FloatingBrowserHostState extends State<FloatingBrowserHost>
     Size screen,
     EdgeInsets safe,
   ) {
-    final fallback = _defaultOffset(screen, safe);
-    final saved = _ballOffset ?? fallback;
-    final minY = safe.top + _edge;
-    final maxY = math.max(
-      minY,
-      screen.height - safe.bottom - _ballSize - _edge,
-    );
-    final offset = Offset(
-      saved.dx
-          .clamp(_edge, math.max(_edge, screen.width - _ballSize - _edge))
-          .toDouble(),
-      saved.dy.clamp(minY, maxY).toDouble(),
+    final offset = clampFloatingBall(
+      _ballOffset ?? _defaultOffset(screen, safe),
+      screen,
+      safe.top,
+      screen.height - safe.bottom,
     );
     return Positioned(
       left: offset.dx,
@@ -231,8 +204,8 @@ class _BrowserBall extends StatelessWidget {
         shape: const CircleBorder(),
         clipBehavior: Clip.antiAlias,
         child: const SizedBox(
-          width: _ballSize,
-          height: _ballSize,
+          width: floatingBallSize,
+          height: floatingBallSize,
           child: Center(
             child: Icon(Icons.public, color: Colors.white, size: 26),
           ),

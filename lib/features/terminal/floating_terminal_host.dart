@@ -6,17 +6,11 @@ import 'package:flutter/material.dart';
 import '../../core/app_language.dart';
 import '../../core/ball_snap.dart';
 
-import 'package:shared_preferences/shared_preferences.dart';
-
 import '../../session/app_session_manager.dart';
+import '../workspace/floating_ball.dart';
 import '../workspace/floating_window_header.dart';
 import '../../session/terminal_controller.dart';
 import 'terminal_view_host.dart';
-
-const _ballSize = 56.0;
-const _edge = 12.0;
-const _ballXKey = 'terminal.ball.x';
-const _ballYKey = 'terminal.ball.y';
 
 class FloatingTerminalHost extends StatefulWidget {
   const FloatingTerminalHost({super.key, required this.manager});
@@ -53,25 +47,14 @@ class _FloatingTerminalHostState extends State<FloatingTerminalHost>
   }
 
   Future<void> _loadBallOffset() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      if (!mounted) return;
-      final x = prefs.getDouble(_ballXKey);
-      final y = prefs.getDouble(_ballYKey);
-      if (x != null && y != null) {
-        setState(() => _ballOffset = Offset(x, y));
-      }
-    } catch (_) {}
+    final offset = await loadFloatingBallOffset('terminal');
+    if (!mounted || offset == null) return;
+    setState(() => _ballOffset = offset);
   }
 
   Future<void> _saveBallOffset() async {
     final offset = _ballOffset;
-    if (offset == null) return;
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setDouble(_ballXKey, offset.dx);
-      await prefs.setDouble(_ballYKey, offset.dy);
-    } catch (_) {}
+    if (offset != null) await saveFloatingBallOffset('terminal', offset);
   }
 
   @override
@@ -121,14 +104,11 @@ class _FloatingTerminalHostState extends State<FloatingTerminalHost>
     EdgeInsets safe,
     double bottomLimit,
   ) {
-    final fallback = Offset(
-      screen.width - _ballSize - _edge,
-      bottomLimit * 0.62,
-    );
-    final offset = _clampBall(
+    final fallback = defaultFloatingBallOffset(screen, bottomLimit, 0.62);
+    final offset = clampFloatingBall(
       _ballOffset ?? fallback,
       screen,
-      safe,
+      safe.top,
       bottomLimit,
     );
 
@@ -140,10 +120,10 @@ class _FloatingTerminalHostState extends State<FloatingTerminalHost>
         onLongPress: () => unawaited(terminal.close()),
         onPanUpdate: (details) {
           setState(() {
-            _ballOffset = _clampBall(
+            _ballOffset = clampFloatingBall(
               (_ballOffset ?? offset) + details.delta,
               screen,
-              safe,
+              safe.top,
               bottomLimit,
             );
           });
@@ -154,8 +134,8 @@ class _FloatingTerminalHostState extends State<FloatingTerminalHost>
               _ballOffset ?? offset,
               screen,
               safe,
-              _ballSize,
-              edge: _edge,
+              floatingBallSize,
+              edge: floatingBallEdge,
             );
           });
           unawaited(_saveBallOffset());
@@ -294,22 +274,6 @@ class _FloatingTerminalHostState extends State<FloatingTerminalHost>
       ),
     );
   }
-
-  Offset _clampBall(
-    Offset offset,
-    Size screen,
-    EdgeInsets safe,
-    double bottomLimit,
-  ) {
-    final minX = _edge;
-    final maxX = math.max(minX, screen.width - _ballSize - _edge);
-    final minY = safe.top + _edge;
-    final maxY = math.max(minY, bottomLimit - _ballSize - _edge);
-    return Offset(
-      offset.dx.clamp(minX, maxX).toDouble(),
-      offset.dy.clamp(minY, maxY).toDouble(),
-    );
-  }
 }
 
 Color _statusColor(TerminalStatus status) {
@@ -336,8 +300,8 @@ class _TerminalBall extends StatelessWidget {
         shape: const CircleBorder(),
         clipBehavior: Clip.antiAlias,
         child: SizedBox(
-          width: _ballSize,
-          height: _ballSize,
+          width: floatingBallSize,
+          height: floatingBallSize,
           child: Stack(
             children: [
               const Center(

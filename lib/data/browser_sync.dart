@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../ssh/remote_store.dart';
 import '../ssh/tunnel_session.dart';
 import 'browser_session.dart';
 import 'site_store.dart';
@@ -82,10 +83,14 @@ class BrowserSync {
   Future<BrowserSessionState?> _readRemoteSession(TunnelSession tunnel) async {
     try {
       final home = await tunnel.homeDirectory();
-      final raw = await tunnel.readText('$home/$_dirSuffix/$_sessionFile');
+      final raw = await readRemoteText(
+        tunnel,
+        '$home/$_dirSuffix/$_sessionFile',
+      );
+      if (raw == null) return BrowserSessionState.empty;
       return BrowserSessionState.fromJson(jsonDecode(raw));
-    } catch (error) {
-      if (isRemoteNotFoundError(error)) return BrowserSessionState.empty;
+    } catch (_) {
+      // Transport failure or unreadable file: remote state unknown.
       return null;
     }
   }
@@ -95,12 +100,7 @@ class BrowserSync {
     BrowserSessionState state,
   ) async {
     try {
-      final home = await tunnel.homeDirectory();
-      var dir = home;
-      for (final part in _dirSuffix.split('/').where((p) => p.isNotEmpty)) {
-        dir = dir.endsWith('/') ? '$dir$part' : '$dir/$part';
-        await tunnel.createDirectory(dir);
-      }
+      final dir = await ensureRemoteDir(tunnel, _dirSuffix);
       await tunnel.writeText(
         '$dir/$_sessionFile',
         jsonEncode(state.toJson()),

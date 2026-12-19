@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../ssh/remote_store.dart';
 import '../ssh/tunnel_session.dart';
 
 /// One intranet site the user wants to open through the host's SSH tunnel.
@@ -258,14 +259,12 @@ class SiteStore {
     var remoteExists = false;
     var remoteKnown = false;
     try {
-      final home = await session.homeDirectory();
-      var dir = home;
-      for (final part in _rootSuffix.split('/').where((p) => p.isNotEmpty)) {
-        dir = dir.endsWith('/') ? '$dir$part' : '$dir/$part';
-        await session.createDirectory(dir);
-      }
-      try {
-        final raw = await session.readText('$dir/sites.json');
+      final dir = await ensureRemoteDir(session, _rootSuffix);
+      final raw = await readRemoteText(session, '$dir/sites.json');
+      if (raw == null) {
+        // No file yet: this host has no list and pushing may create it.
+        remoteKnown = true;
+      } else {
         remoteExists = true;
         final decoded = jsonDecode(raw);
         if (decoded is Map && decoded['sites'] is List) {
@@ -275,13 +274,9 @@ class SiteStore {
           ];
         }
         remoteKnown = true;
-      } catch (error) {
-        // A missing file just means this host has no list yet; anything else
-        // (dropped link, busy SFTP, unreadable file) leaves its state unknown.
-        remoteKnown = isRemoteNotFoundError(error);
       }
     } catch (_) {
-      // Directory setup or transport failure: remote state unknown.
+      // Transport failure or unreadable file: remote state unknown.
     }
     if (!remoteKnown) {
       // Never merge or push against an unknown remote: that could drop sites

@@ -1,11 +1,6 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import '../../core/app_language.dart';
-
-
-const _ballSize = 56.0;
-const _edge = 12.0;
+import '../workspace/floating_ball.dart';
 
 /// Ball + full-bleed window for the floating file browser.
 ///
@@ -40,26 +35,13 @@ class FloatingFileBrowserShell extends StatelessWidget {
     if (!visible) return const SizedBox.shrink();
     final media = MediaQuery.of(context);
     final bottomLimit = media.size.height - media.padding.bottom;
-    final fallback = Offset(
-      media.size.width - _ballSize - _edge,
-      bottomLimit * 0.42,
-    );
     // A saved offset comes from whatever window size it was dragged in; clamp
     // it so the ball always stays reachable after the window is resized.
-    final saved = ballOffset ?? fallback;
-    final offset = Offset(
-      saved.dx
-          .clamp(_edge, math.max(_edge, media.size.width - _ballSize - _edge))
-          .toDouble(),
-      saved.dy
-          .clamp(
-            media.padding.top + _edge,
-            math.max(
-              media.padding.top + _edge,
-              bottomLimit - _ballSize - _edge,
-            ),
-          )
-          .toDouble(),
+    final offset = clampFloatingBall(
+      ballOffset ?? defaultFloatingBallOffset(media.size, bottomLimit, 0.42),
+      media.size,
+      media.padding.top,
+      bottomLimit,
     );
 
     return Stack(
@@ -136,8 +118,8 @@ class _FileBall extends StatelessWidget {
         shape: const CircleBorder(),
         clipBehavior: Clip.antiAlias,
         child: const SizedBox(
-          width: _ballSize,
-          height: _ballSize,
+          width: floatingBallSize,
+          height: floatingBallSize,
           child: Center(
             child: Icon(Icons.folder_open, color: Colors.white, size: 26),
           ),

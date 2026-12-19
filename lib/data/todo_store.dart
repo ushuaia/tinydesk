@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../ssh/remote_store.dart';
 import '../ssh/tunnel_session.dart';
 import 'remote_file.dart';
 import 'todo_models.dart';
@@ -53,13 +54,8 @@ class TodoStore {
   /// Throws only when the host itself is unreachable; individual unreadable
   /// or corrupt files are skipped so one bad file cannot block the list.
   Future<TodoSnapshot> sync(TunnelSession session, TodoSnapshot local) async {
-    final home = await session.homeDirectory();
-    // SFTP mkdir does not create parents, and `~/.tinydesk` may not exist yet.
-    var root = home;
-    for (final part in rootSuffix.split('/').where((part) => part.isNotEmpty)) {
-      root = root.endsWith('/') ? '$root$part' : '$root/$part';
-      await session.createDirectory(root);
-    }
+    // `~/.tinydesk` may not exist yet and SFTP mkdir does not create parents.
+    final root = await ensureRemoteDir(session, rootSuffix);
     final itemsDir = '$root/$_itemsDir';
     await session.createDirectory(itemsDir);
 
@@ -81,11 +77,16 @@ class TodoStore {
     final path = '$root/$_listsFile';
     List<TodoList> remote = const [];
     var remoteExists = false;
-    try {
-      remote = _decodeLists(await session.readText(path));
-      remoteExists = true;
-    } catch (_) {
-      // Missing or unreadable: treat as empty and write the merged set.
+    // Missing file -> no remote lists yet. A transport failure throws, so an
+    // unknown remote is never overwritten with this device's stale copy.
+    final raw = await readRemoteText(session, path);
+    if (raw != null) {
+      try {
+        remote = _decodeLists(raw);
+        remoteExists = true;
+      } catch (_) {
+        // Corrupt JSON: rewrite the merged set below.
+      }
     }
     final merged = mergeLists(local, remote);
     if (!remoteExists || !_sameLists(remote, merged)) {
