@@ -41,7 +41,6 @@ class AppSessionManager extends ChangeNotifier with WidgetsBindingObserver {
   final Map<String, HostSession> _sessions = {};
   final List<String> _order = [];
   final Map<String, VoidCallback> _connectionListeners = {};
-  final Map<String, VoidCallback> _terminalListeners = {};
   final Map<String, VoidCallback> _fileBrowserListeners = {};
   final Map<String, VoidCallback> _todoListeners = {};
   final Map<String, VoidCallback> _browserListeners = {};
@@ -274,12 +273,13 @@ class AppSessionManager extends ChangeNotifier with WidgetsBindingObserver {
       void todoListener() => _notify();
       void browserListener() => _notify();
       _connectionListeners[host.id] = connectionListener;
-      _terminalListeners[host.id] = terminalListener;
       _fileBrowserListeners[host.id] = fileBrowserListener;
       _todoListeners[host.id] = todoListener;
       _browserListeners[host.id] = browserListener;
       session.connection.addListener(connectionListener);
-      session.terminal.addListener(terminalListener);
+      // HostSession fans out notifications from every shell tab (including
+      // tabs added later), so listening once per session is enough.
+      session.onTerminalsChanged = terminalListener;
       session.fileBrowser.addListener(fileBrowserListener);
       session.todo.addListener(todoListener);
       session.browser.addListener(browserListener);
@@ -377,16 +377,13 @@ class AppSessionManager extends ChangeNotifier with WidgetsBindingObserver {
     _readyBeforeBackground.remove(hostId);
     if (session == null) return;
     final connectionListener = _connectionListeners.remove(hostId);
-    final terminalListener = _terminalListeners.remove(hostId);
     final fileBrowserListener = _fileBrowserListeners.remove(hostId);
     final todoListener = _todoListeners.remove(hostId);
     final browserListener = _browserListeners.remove(hostId);
     if (connectionListener != null) {
       session.connection.removeListener(connectionListener);
     }
-    if (terminalListener != null) {
-      session.terminal.removeListener(terminalListener);
-    }
+    session.onTerminalsChanged = null;
     if (fileBrowserListener != null) {
       session.fileBrowser.removeListener(fileBrowserListener);
     }
@@ -397,7 +394,7 @@ class AppSessionManager extends ChangeNotifier with WidgetsBindingObserver {
       session.browser.removeListener(browserListener);
     }
     await session.close();
-    session.terminal.dispose();
+    session.disposeTerminals();
     session.fileBrowser.dispose();
     session.todo.dispose();
     session.browser.dispose();
@@ -489,13 +486,17 @@ class AppSessionManager extends ChangeNotifier with WidgetsBindingObserver {
     if (_disposed || !_sessions.containsKey(session.host.id)) return;
     if (session.connection.state.phase == ConnectionPhase.ready) {
       unawaited(_ensureBackgroundTask());
-      session.terminal.onConnectionReady();
+      for (final terminal in session.terminals.toList()) {
+        terminal.onConnectionReady();
+      }
       // The old shell may close slightly after the SSH reconnect completes.
       Future<void>.delayed(const Duration(seconds: 1), () {
         if (!_disposed &&
             _sessions.containsKey(session.host.id) &&
             session.connection.state.phase == ConnectionPhase.ready) {
-          session.terminal.onConnectionReady();
+          for (final terminal in session.terminals.toList()) {
+            terminal.onConnectionReady();
+          }
         }
       });
     }
@@ -592,16 +593,13 @@ class AppSessionManager extends ChangeNotifier with WidgetsBindingObserver {
     _backgroundPulse?.cancel();
     for (final session in _sessions.values) {
       final connectionListener = _connectionListeners[session.host.id];
-      final terminalListener = _terminalListeners[session.host.id];
       final fileBrowserListener = _fileBrowserListeners[session.host.id];
       final todoListener = _todoListeners[session.host.id];
       final browserListener = _browserListeners[session.host.id];
       if (connectionListener != null) {
         session.connection.removeListener(connectionListener);
       }
-      if (terminalListener != null) {
-        session.terminal.removeListener(terminalListener);
-      }
+      session.onTerminalsChanged = null;
       if (fileBrowserListener != null) {
         session.fileBrowser.removeListener(fileBrowserListener);
       }
@@ -612,7 +610,7 @@ class AppSessionManager extends ChangeNotifier with WidgetsBindingObserver {
         session.browser.removeListener(browserListener);
       }
       unawaited(session.connection.disconnect());
-      session.terminal.dispose();
+      session.disposeTerminals();
       session.fileBrowser.dispose();
       session.todo.dispose();
       session.browser.dispose();

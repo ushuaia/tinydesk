@@ -88,4 +88,54 @@ void main() {
     expect(manager.terminal.visible, isFalse);
     expect(find.byIcon(Icons.terminal), findsNothing);
   });
+
+  testWidgets('didPopRoute minimizes an expanded terminal', (tester) async {
+    final manager = AppSessionManager(backgroundTasks: false);
+    addTearDown(() async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      manager.dispose();
+    });
+    manager.terminal.visible = true;
+    manager.terminal.expanded = true;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: FloatingTerminalHost(manager: manager),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final handled = await tester.binding.handlePopRoute();
+
+    expect(handled, isTrue);
+    expect(manager.terminal.expanded, isFalse);
+    expect(manager.terminal.visible, isTrue);
+  });
+
+  testWidgets('didPopRoute is not handled when minimized to the ball', (
+    tester,
+  ) async {
+    final manager = AppSessionManager(backgroundTasks: false);
+    addTearDown(() async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      manager.dispose();
+    });
+    manager.terminal.visible = true;
+    manager.terminal.expanded = false;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: FloatingTerminalHost(manager: manager),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final handled = await tester.binding.handlePopRoute();
+
+    expect(handled, isFalse);
+  });
 }

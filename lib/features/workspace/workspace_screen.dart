@@ -598,6 +598,18 @@ class _HostWorkspaceViewState extends State<_HostWorkspaceView> {
     _ensureLanguageListener();
   }
 
+  @override
+  void didUpdateWidget(covariant _HostWorkspaceView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.language, widget.language)) {
+      if (_languageListenerAdded) {
+        oldWidget.language.removeListener(_onLanguageChanged);
+        _languageListenerAdded = false;
+      }
+      _ensureLanguageListener();
+    }
+  }
+
   void _ensureLanguageListener() {
     if (_languageListenerAdded) return;
     _languageListenerAdded = true;
@@ -1055,6 +1067,10 @@ class _HostWorkspaceViewState extends State<_HostWorkspaceView> {
   void dispose() {
     _saveUrlDebounce?.cancel();
     _session.connection.removeListener(_onStateChanged);
+    if (_languageListenerAdded) {
+      _languageListenerAdded = false;
+      widget.language.removeListener(_onLanguageChanged);
+    }
     // The platform web view is released when this widget leaves the tree;
     // WebViewController intentionally exposes no dispose API.
     super.dispose();

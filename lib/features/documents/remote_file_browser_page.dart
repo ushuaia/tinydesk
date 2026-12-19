@@ -120,6 +120,13 @@ class _RemoteFileBrowserPageState extends State<RemoteFileBrowserPage> {
   late String _path;
   final FavoriteIndex _favorites = FavoriteIndex();
   late final ExplorerStateStore _explorerStore;
+
+  /// A stable session handle for open document tabs. When the host reconnects
+  /// and hands the page a fresh tunnel, the target is swapped here so editors
+  /// and readers keep saving through the live connection.
+  late final SwappableTunnelSession _liveSession = SwappableTunnelSession(
+    widget.session,
+  );
   List<String> _expanded = const [];
   double _treeWidth = 280;
   int _treeRefreshToken = 0;
@@ -320,6 +327,9 @@ class _RemoteFileBrowserPageState extends State<RemoteFileBrowserPage> {
   @override
   void didUpdateWidget(covariant RemoteFileBrowserPage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.session, widget.session)) {
+      _liveSession.current = widget.session;
+    }
     final pending = widget.initialFile;
     if (pending != null && widget.initialRequestId != oldWidget.initialRequestId) {
       _openPending(pending);
@@ -401,7 +411,7 @@ class _RemoteFileBrowserPageState extends State<RemoteFileBrowserPage> {
     for (final path in paths) {
       if (_tabs.any((tab) => tab.file.path == path)) continue;
       final handle = widget.documentHandleFactory(
-        session: widget.session,
+        session: _liveSession,
         file: RemoteFile(
           name: baseName(path),
           path: path,
@@ -568,7 +578,7 @@ class _RemoteFileBrowserPageState extends State<RemoteFileBrowserPage> {
       }
     }
     final handle = widget.documentHandleFactory(
-      session: widget.session,
+      session: _liveSession,
       file: file,
       hostId: widget.hostId,
       projectRoot: widget.projectRoot,

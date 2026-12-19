@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tinydesk/data/shell_session.dart';
 import 'package:tinydesk/session/app_session_manager.dart';
+import 'package:tinydesk/session/terminal_controller.dart';
 import 'package:tinydesk/session/window_chrome.dart';
 import 'package:tinydesk/core/connection_controller.dart';
 import 'package:tinydesk/core/connection_state.dart';
@@ -110,6 +111,48 @@ AppSessionManager _manager(List<_FakeSession> sessions) {
     connectionFactory: () => _controller(sessions),
     backgroundTasks: false,
   );
+}
+
+/// A terminal session whose shells can be opened and closed by the test.
+class _FakeShell implements ShellSession {
+  final StreamController<Uint8List> _out = StreamController<Uint8List>();
+  final StreamController<Uint8List> _in = StreamController<Uint8List>();
+  final Completer<void> _done = Completer<void>();
+
+  @override
+  Stream<Uint8List> get stdout => _out.stream;
+
+  @override
+  StreamSink<Uint8List> get stdin => _in.sink;
+
+  @override
+  void resizeTerminal(
+    int width,
+    int height, [
+    int pixelWidth = 0,
+    int pixelHeight = 0,
+  ]) {}
+
+  @override
+  Future<void> get done => _done.future;
+
+  @override
+  void close() {
+    if (!_done.isCompleted) _done.complete();
+    unawaited(_out.close());
+    unawaited(_in.close());
+  }
+}
+
+class _ShellSession extends _FakeSession {
+  final List<_FakeShell> shells = [];
+
+  @override
+  Future<ShellSession> openShell({int width = 80, int height = 24}) async {
+    final shell = _FakeShell();
+    shells.add(shell);
+    return shell;
+  }
 }
 
 /// Records lifecycle-driven reconnect requests instead of dialing.
@@ -532,6 +575,92 @@ void main() {
     manager.didChangeAppLifecycleState(AppLifecycleState.resumed);
 
     expect(controller.resumes, 0);
+  });
+
+  test('a later terminal tab notifies the manager when it changes', () async {
+    final sessions = <_FakeSession>[];
+    final manager = _manager(sessions);
+    addTearDown(manager.dispose);
+
+    await manager.connect(_host('h1'), 'KEY');
+    final session = manager.activeSession!;
+    final second = session.addTerminal();
+
+    var notified = 0;
+    manager.addListener(() => notified++);
+
+    second.toggleCtrl();
+    expect(notified, 1);
+
+    session.selectTerminal(0);
+    session.terminals[0].toggleAlt();
+    expect(notified, 2);
+  });
+
+  test('closing a session disposes every terminal tab', () async {
+    final sessions = <_FakeSession>[];
+    final manager = _manager(sessions);
+    addTearDown(manager.dispose);
+
+    await manager.connect(_host('h1'), 'KEY');
+    final session = manager.activeSession!;
+    final first = session.terminals.first;
+    final second = session.addTerminal();
+
+    await manager.closeSession('h1');
+
+    expect(session.terminals, isEmpty);
+    expect(() => first.addListener(() {}), throwsA(isA<FlutterError>()));
+    expect(() => second.addListener(() {}), throwsA(isA<FlutterError>()));
+  });
+
+  test('a reconnect reopens every terminal tab shell', () async {
+    final opened = <_ShellSession>[];
+    final manager = AppSessionManager(
+      connectionFactory: () => ConnectionController(
+        retryCooldown: Duration.zero,
+        opener: (host, key, pass, onUnknown, onChanged) async {
+          final session = _ShellSession();
+          opened.add(session);
+          return session;
+        },
+      ),
+      backgroundTasks: false,
+    );
+    addTearDown(manager.dispose);
+
+    await manager.connect(_host('h1'), 'KEY');
+    final host = manager.activeSession!;
+
+    await host.terminal.show();
+    final second = host.addTerminal();
+    await second.show();
+    expect(opened.single.shells, hasLength(2));
+    expect(
+      host.terminals.map((terminal) => terminal.status),
+      everyElement(TerminalStatus.open),
+    );
+
+    // The link dies: both shells close (their PTYs vanish).
+    for (final shell in opened.single.shells) {
+      shell.close();
+    }
+    await pumpEventQueue();
+    expect(
+      host.terminals.map((terminal) => terminal.status),
+      everyElement(TerminalStatus.closed),
+    );
+
+    // A reconnect reopens the shell of every tab, not only the active one.
+    await manager.retry('h1');
+    await pumpEventQueue();
+
+    expect(opened, hasLength(2));
+    expect(opened.last.shells, hasLength(2));
+    expect(
+      host.terminals.map((terminal) => terminal.status),
+      everyElement(TerminalStatus.open),
+    );
   });
 
   test('Cmd+~ cycle includes the browser window', () async {

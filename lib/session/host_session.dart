@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
+
 import '../data/host.dart';
 import '../session/file_browser_controller.dart';
 import '../session/terminal_controller.dart';
@@ -22,10 +24,8 @@ class HostSession {
     required this.privateKey,
     this.passphrase,
   }) {
-    terminals.add(
-      TerminalController(sessionProvider: () => connection.session),
-    );
     fileBrowser = FileBrowserController();
+    terminals.add(_createTerminal());
   }
 
   Host host;
@@ -38,13 +38,26 @@ class HostSession {
   int activeTerminalIndex = 0;
   late final FileBrowserController fileBrowser;
 
+  /// Called whenever any of the shell tabs changes (status, window state,
+  /// font size...). Attached to every tab by [HostSession], including tabs
+  /// added later, so the floating window always repaints the active tab.
+  VoidCallback? onTerminalsChanged;
+
+  void _onTerminalChanged() => onTerminalsChanged?.call();
+
+  TerminalController _createTerminal() {
+    final controller = TerminalController(
+      sessionProvider: () => connection.session,
+    );
+    controller.addListener(_onTerminalChanged);
+    return controller;
+  }
+
   /// The shell tab currently shown for this host.
   TerminalController get terminal {
     if (terminals.isEmpty) {
       // Only reachable while a session is being torn down; keep callers safe.
-      terminals.add(
-        TerminalController(sessionProvider: () => connection.session),
-      );
+      terminals.add(_createTerminal());
       activeTerminalIndex = 0;
     }
     if (activeTerminalIndex >= terminals.length) {
@@ -57,7 +70,7 @@ class HostSession {
   /// state so switching feels seamless.
   TerminalController addTerminal() {
     final current = terminals.isEmpty ? null : terminal;
-    final next = TerminalController(sessionProvider: () => connection.session)
+    final next = _createTerminal()
       ..visible = current?.visible ?? true
       ..expanded = current?.expanded ?? true;
     terminals.add(next);
@@ -70,12 +83,24 @@ class HostSession {
   Future<void> closeTerminalAt(int index) async {
     if (index < 0 || index >= terminals.length) return;
     final removed = terminals.removeAt(index);
+    removed.removeListener(_onTerminalChanged);
     await removed.close();
     removed.dispose();
     if (activeTerminalIndex >= terminals.length) {
       activeTerminalIndex = terminals.length - 1;
     }
     if (activeTerminalIndex < 0) activeTerminalIndex = 0;
+  }
+
+  /// Disposes every shell tab controller. Call after [close] closed the
+  /// shells (session teardown) so background tabs are not leaked.
+  void disposeTerminals() {
+    for (final controller in terminals) {
+      controller.removeListener(_onTerminalChanged);
+      controller.dispose();
+    }
+    terminals.clear();
+    activeTerminalIndex = 0;
   }
 
   /// Display title of a shell tab: the custom name when renamed, otherwise

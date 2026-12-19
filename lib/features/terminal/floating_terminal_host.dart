@@ -27,13 +27,29 @@ class FloatingTerminalHost extends StatefulWidget {
   State<FloatingTerminalHost> createState() => _FloatingTerminalHostState();
 }
 
-class _FloatingTerminalHostState extends State<FloatingTerminalHost> {
+class _FloatingTerminalHostState extends State<FloatingTerminalHost>
+    with WidgetsBindingObserver {
   Offset? _ballOffset;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     unawaited(_loadBallOffset());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  Future<bool> didPopRoute() async {
+    final terminal = widget.manager.terminal;
+    if (!terminal.visible || !terminal.expanded) return false;
+    terminal.minimize();
+    return true;
   }
 
   Future<void> _loadBallOffset() async {

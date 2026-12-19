@@ -365,17 +365,20 @@ class TextDocumentHandle extends DocumentHandle {
   Widget buildBody(BuildContext context) =>
       TextDocumentView(controller: controller);
 
+  bool _closed = false;
+
   @override
   Future<bool> confirmClose(BuildContext context) async {
-    final ok = await controller.confirmDiscard(context);
-    if (!ok) return false;
-    controller.removeListener(_forward);
-    controller.dispose();
-    return true;
+    // Only asks (and optionally saves); the controller stays alive so a
+    // declined close (or a back gesture that stays) keeps the open editor
+    // usable. The owner calls [close] after the close is committed.
+    return controller.confirmDiscard(context);
   }
 
   @override
   Future<void> close() async {
+    if (_closed) return;
+    _closed = true;
     controller.removeListener(_forward);
     controller.dispose();
   }

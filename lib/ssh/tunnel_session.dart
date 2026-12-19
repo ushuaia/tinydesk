@@ -100,6 +100,78 @@ typedef TunnelOpener = Future<TunnelSession> Function(
   HostKeyChangedHandler onHostKeyChanged,
 );
 
+/// A stable [TunnelSession] handle whose target is swapped when the
+/// connection reconnects.
+///
+/// Long-lived consumers (open document handles and their editors/readers)
+/// capture the session once when created; handing them this wrapper lets
+/// them follow a reconnect and keep saving through the new tunnel.
+class SwappableTunnelSession implements TunnelSession {
+  SwappableTunnelSession(this.current);
+
+  TunnelSession current;
+
+  @override
+  Future<ServerStatus> probe(String baseUrl) => current.probe(baseUrl);
+
+  @override
+  Future<String> createPairLink(String localBaseUrl) =>
+      current.createPairLink(localBaseUrl);
+
+  @override
+  Future<void> startService() => current.startService();
+
+  @override
+  Future<List<RemoteFile>> listDirectory(String path) =>
+      current.listDirectory(path);
+
+  @override
+  Future<String> readText(String path) => current.readText(path);
+
+  @override
+  Future<Uint8List> readBytes(String path) => current.readBytes(path);
+
+  @override
+  Future<Uint8List> readHead(String path, int length) =>
+      current.readHead(path, length);
+
+  @override
+  Future<void> writeText(String path, String content) =>
+      current.writeText(path, content);
+
+  @override
+  Future<void> delete(String path) => current.delete(path);
+
+  @override
+  Future<String> runCommand(String command) => current.runCommand(command);
+
+  @override
+  Future<void> createDirectory(String path) => current.createDirectory(path);
+
+  @override
+  Future<void> downloadFile(String remotePath, File destination) =>
+      current.downloadFile(remotePath, destination);
+
+  @override
+  Future<String> homeDirectory() => current.homeDirectory();
+
+  @override
+  Future<DateTime?> statModified(String path) => current.statModified(path);
+
+  @override
+  Future<ShellSession> openShell({int width = 80, int height = 24}) =>
+      current.openShell(width: width, height: height);
+
+  @override
+  Future<void> get closed => current.closed;
+
+  @override
+  Future<void> keepAlive() => current.keepAlive();
+
+  @override
+  Future<void> close() => current.close();
+}
+
 class SshTunnelSession implements TunnelSession {
   SshTunnelSession(this._client, this._forward, this._opencode);
 
