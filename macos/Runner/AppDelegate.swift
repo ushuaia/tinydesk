@@ -80,6 +80,17 @@ enum TinyDeskChannels {
               modifiedSince: Date.distantPast
             ) { result(true) }
           }
+        case "clearSessionCookie":
+          // Only drop one host's session cookie: hosts share the 127.0.0.1
+          // domain and differ by cookie name (opencode_session_<port>).
+          let name = (call.arguments as? [String: Any])?["name"] as? String ?? ""
+          let store = WKWebsiteDataStore.default()
+          store.httpCookieStore.getAllCookies { cookies in
+            for cookie in cookies where cookie.name == name {
+              store.httpCookieStore.delete(cookie)
+            }
+            result(true)
+          }
         case "clearWebCache":
           // Drop the cached front end (HTML/JS/assets), service workers and
           // IndexedDB while keeping cookies and localStorage. This lets the

@@ -3,6 +3,10 @@
 /// restore target) stay locked by tests.
 library;
 
+/// Name of the opencode session cookie that belongs to [port]. The port in
+/// the name is what keeps two hosts' sessions apart in the shared cookie jar.
+String sessionCookieName(int port) => 'opencode_session_$port';
+
 /// Picks the session cookie that belongs to [port] from the shared WebView
 /// cookie jar. Cookies are named `opencode_session_<port>`; the prefix
 /// fallback only guards against a future rename, never against a mismatch.
@@ -10,9 +14,10 @@ MapEntry<String, String>? pickSessionCookie(
   Map<String, String> cookies,
   int port,
 ) {
-  final exact = cookies['opencode_session_$port'];
+  final name = sessionCookieName(port);
+  final exact = cookies[name];
   if (exact != null && exact.isNotEmpty) {
-    return MapEntry('opencode_session_$port', exact);
+    return MapEntry(name, exact);
   }
   for (final entry in cookies.entries) {
     if (entry.key.startsWith('opencode_session_') && entry.value.isNotEmpty) {

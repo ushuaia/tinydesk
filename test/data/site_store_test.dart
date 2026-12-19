@@ -2,6 +2,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tinydesk/data/site_store.dart';
 
+import '../support/fake_remote_fs.dart';
+
+const _root = '/home/test/.tinydesk/browser';
+
+class _UnreadableFs extends FakeRemoteFs {
+  @override
+  Future<String> readText(String path) async => throw StateError('sftp busy');
+}
+
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
@@ -111,5 +120,22 @@ void main() {
 
     expect(local.path, '/d/1');
     expect(local.query, 'tab=todos');
+  });
+
+  test('a read failure never overwrites sites the host already has', () async {
+    final store = SiteStore(hostId: 'h1');
+    await store.upsert(site(id: 'a', name: 'Local'));
+    final fs = _UnreadableFs();
+    fs.put(
+      '$_root/sites.json',
+      '{"version":1,"sites":[{"id":"r1","name":"Remote","scheme":"http",'
+      '"targetHost":"10.0.0.9","targetPort":8080,"path":"","localPort":null,'
+      '"updatedAt":"2026-12-10T11:00:00Z","deleted":false}]}',
+    );
+
+    final visible = await store.syncRemote(fs);
+
+    expect(visible.map((s) => s.id), ['a']);
+    expect(fs.files['$_root/sites.json'], contains('"id":"r1"'));
   });
 }

@@ -18,6 +18,17 @@ class WebData {
     } catch (_) {}
   }
 
+  /// Removes only the session cookie that belongs to [localPort]. Cookie
+  /// names carry the port (`opencode_session_<port>`), so deleting one host
+  /// must not wipe the other hosts' sessions.
+  Future<void> clearSessionCookie(int localPort) async {
+    try {
+      await _channel.invokeMethod<void>('clearSessionCookie', {
+        'name': sessionCookieName(localPort),
+      });
+    } catch (_) {}
+  }
+
   /// Drops the cached web front end (HTML/JS/assets), service workers and
   /// IndexedDB, while keeping cookies and localStorage. Used when the
   /// opencode server version changes so the web view never runs a stale

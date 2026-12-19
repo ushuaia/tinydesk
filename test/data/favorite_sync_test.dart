@@ -94,6 +94,16 @@ void main() {
   });
 
   group('remote favorites JSON', () {
+    test('a tombstone wins a timestamp tie', () {
+      final at = DateTime(2026, 12, 10, 10);
+      final local = _doc('/p/a.md', updatedAt: at);
+      final deleted = _doc('/p/a.md', updatedAt: at, deleted: true);
+
+      final merged = mergeFavorites([local], [deleted]);
+
+      expect(merged.single.deleted, isTrue);
+    });
+
     test('round-trips through the project file format', () {
       final docs = [
         _doc('/p/a.md', updatedAt: DateTime.utc(2026, 2, 1)),

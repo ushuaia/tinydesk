@@ -8,6 +8,11 @@ import '../support/fake_remote_fs.dart';
 
 const _root = '/home/test/.tinydesk/browser';
 
+class _UnreadableFs extends FakeRemoteFs {
+  @override
+  Future<String> readText(String path) async => throw StateError('sftp busy');
+}
+
 SiteEntry _site(
   String id, {
   String name = 'site',
@@ -126,5 +131,25 @@ void main() {
 
     expect(result.sessionChanged, isFalse);
     expect(fs.files['$_root/session.json'], contains('"siteId":"a"'));
+  });
+
+  test('a session read failure does not overwrite the host session', () async {
+    final fs = _UnreadableFs();
+    fs.put(
+      '$_root/session.json',
+      '{"tabs":[{"siteId":"r1","path":""}],"active":0,'
+      '"updatedAt":"2030-01-01T00:00:00Z"}',
+    );
+    final local = BrowserSessionState(
+      tabs: const [BrowserTabState(siteId: 'a')],
+      active: 0,
+      updatedAt: DateTime.parse('2026-12-10T12:00:00Z'),
+    );
+
+    final result = await BrowserSync(hostId: 'h1').sync(fs, local);
+
+    expect(result.sessionChanged, isFalse);
+    expect(result.session.tabs.single.siteId, 'a');
+    expect(fs.files['$_root/session.json'], contains('"siteId":"r1"'));
   });
 }

@@ -100,6 +100,19 @@ typedef TunnelOpener = Future<TunnelSession> Function(
   HostKeyChangedHandler onHostKeyChanged,
 );
 
+/// True when [error] reports that a remote path does not exist, as opposed to
+/// a transport failure (dropped link, busy SFTP) whose state is unknown.
+bool isRemoteNotFoundError(Object error) {
+  if (error is PathNotFoundException) return true;
+  if (error is FileSystemException) {
+    return error.osError?.errorCode == 2; // ENOENT
+  }
+  if (error is SftpStatusError) {
+    return error.code == SftpStatusCode.noSuchFile;
+  }
+  return false;
+}
+
 /// A stable [TunnelSession] handle whose target is swapped when the
 /// connection reconnects.
 ///

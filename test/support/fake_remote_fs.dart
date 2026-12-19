@@ -68,7 +68,13 @@ class FakeRemoteFs implements TunnelSession {
     _check();
     reads++;
     final value = files[path];
-    if (value == null) throw const FileSystemException('not found');
+    if (value == null) {
+      // Match LocalSession: a missing file is a PathNotFoundException.
+      throw PathNotFoundException(
+        path,
+        const OSError('No such file or directory', 2),
+      );
+    }
     return value;
   }
 

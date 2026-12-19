@@ -44,6 +44,15 @@ class BrowserSync {
   ) async {
     final sites = await _sites.syncRemote(tunnel);
     final remote = await _readRemoteSession(tunnel);
+    if (remote == null) {
+      // Unknown remote state (dropped link, busy SFTP, unreadable file):
+      // never overwrite another device's open tabs.
+      return BrowserSyncResult(
+        sites: sites,
+        session: local,
+        sessionChanged: false,
+      );
+    }
     final localWins =
         local.stamp.isAfter(remote.stamp) ||
         local.stamp == remote.stamp;
@@ -68,13 +77,16 @@ class BrowserSync {
     await _writeRemoteSession(tunnel, state);
   }
 
-  Future<BrowserSessionState> _readRemoteSession(TunnelSession tunnel) async {
+  /// Returns null when the remote state is unknown (a transport failure or
+  /// unreadable file), as opposed to a missing file which means "no state".
+  Future<BrowserSessionState?> _readRemoteSession(TunnelSession tunnel) async {
     try {
       final home = await tunnel.homeDirectory();
       final raw = await tunnel.readText('$home/$_dirSuffix/$_sessionFile');
       return BrowserSessionState.fromJson(jsonDecode(raw));
-    } catch (_) {
-      return BrowserSessionState.empty;
+    } catch (error) {
+      if (isRemoteNotFoundError(error)) return BrowserSessionState.empty;
+      return null;
     }
   }
 

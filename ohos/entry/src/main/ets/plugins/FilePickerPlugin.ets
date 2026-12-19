@@ -42,6 +42,21 @@ export default class FilePickerPlugin implements FlutterPlugin, MethodCallHandle
           } catch (error) {
             result.error('CLEAR_FAILED', (error as Error).message, null);
           }
+        } else if (call.method === 'clearSessionCookie') {
+          // Only expire this host's cookie: hosts share 127.0.0.1 and differ
+          // by cookie name (opencode_session_<port>).
+          try {
+            const name = call.argument('name') as string;
+            if (name && name.length > 0) {
+              webview.WebCookieManager.configCookieSync(
+                'http://127.0.0.1/',
+                `${name}=; Max-Age=0; Path=/`
+              );
+            }
+            result.success(true);
+          } catch (error) {
+            result.success(false);
+          }
         } else if (call.method === 'getSessionCookies') {
           // The WebView cookie store is the single source of truth for the
           // opencode session; native HTTP features (project roots, favorite

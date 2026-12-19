@@ -103,11 +103,19 @@ List<FavoriteDocument> mergeFavorites(
   for (final item in remote) {
     final bound = item.copyWith(hostId: hostId, projectRoot: projectRoot);
     final existing = byPath[item.path];
-    if (existing == null || bound.changedAt.isAfter(existing.changedAt)) {
+    if (existing == null || _favoriteWins(bound, existing)) {
       byPath[item.path] = bound;
     }
   }
   return byPath.values.toList();
+}
+
+/// Newer change wins; a tombstone wins ties so deletions propagate.
+bool _favoriteWins(FavoriteDocument candidate, FavoriteDocument current) {
+  if (candidate.changedAt.isAfter(current.changedAt)) return true;
+  return candidate.changedAt == current.changedAt &&
+      candidate.deleted &&
+      !current.deleted;
 }
 
 /// Project-side file format: `{"version":1,"favorites":{path: {...}}}`.

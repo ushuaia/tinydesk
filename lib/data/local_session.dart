@@ -26,6 +26,9 @@ class LocalSession implements TunnelSession {
   final Host _host;
   final OpencodeClient _opencode = OpencodeClient();
   ServerSocket? _forward;
+
+  /// Accepted relay sockets (client <-> service); destroyed on [close].
+  final Set<Socket> _relays = {};
   final Completer<void> _closed = Completer<void>();
 
   /// Detects the real opencode service port on this machine, starts the
@@ -155,7 +158,19 @@ class LocalSession implements TunnelSession {
     );
     server.listen(
       (client) {
+        if (_closed.isCompleted) {
+          client.destroy();
+          return;
+        }
+        _relays.add(client);
         Socket.connect(InternetAddress.loopbackIPv4, servicePort).then((remote) {
+          if (_closed.isCompleted) {
+            _relays.remove(client);
+            client.destroy();
+            remote.destroy();
+            return;
+          }
+          _relays.add(remote);
           // Bidirectional relay with explicit teardown on either side
           // resetting or finishing. Stream.pipe alone leaves the peer open
           // and raises uncaught SocketExceptions when the server closes an
@@ -164,6 +179,8 @@ class LocalSession implements TunnelSession {
           void closeBoth() {
             if (closed) return;
             closed = true;
+            _relays.remove(client);
+            _relays.remove(remote);
             try {
               client.destroy();
             } catch (_) {}
@@ -212,6 +229,7 @@ class LocalSession implements TunnelSession {
             cancelOnError: true,
           );
         }).catchError((_) {
+          _relays.remove(client);
           client.destroy();
         });
       },
@@ -360,6 +378,12 @@ class LocalSession implements TunnelSession {
     final server = _forward;
     _forward = null;
     await server?.close();
+    for (final socket in _relays.toList()) {
+      try {
+        socket.destroy();
+      } catch (_) {}
+    }
+    _relays.clear();
     if (!_closed.isCompleted) _closed.complete();
   }
 

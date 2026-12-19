@@ -215,7 +215,7 @@ class _HostListScreenState extends State<HostListScreen> {
     await widget.keyStore.delete(host.id);
     await widget.repository.delete(host.id);
     await _favorites.removeForHost(host.id);
-    await _webData.clearCookies();
+    await _webData.clearSessionCookie(host.localPort);
     if (mounted) _reload();
   }
 

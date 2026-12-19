@@ -256,25 +256,40 @@ class SiteStore {
     final local = await all();
     List<SiteEntry> remote = const [];
     var remoteExists = false;
-    var dir = '';
+    var remoteKnown = false;
     try {
       final home = await session.homeDirectory();
-      dir = home;
+      var dir = home;
       for (final part in _rootSuffix.split('/').where((p) => p.isNotEmpty)) {
         dir = dir.endsWith('/') ? '$dir$part' : '$dir/$part';
         await session.createDirectory(dir);
       }
-      final raw = await session.readText('$dir/sites.json');
-      remoteExists = true;
-      final decoded = jsonDecode(raw);
-      if (decoded is Map && decoded['sites'] is List) {
-        remote = [
-          for (final entry in decoded['sites'] as List)
-            ?SiteEntry.fromJson(entry),
-        ];
+      try {
+        final raw = await session.readText('$dir/sites.json');
+        remoteExists = true;
+        final decoded = jsonDecode(raw);
+        if (decoded is Map && decoded['sites'] is List) {
+          remote = [
+            for (final entry in decoded['sites'] as List)
+              ?SiteEntry.fromJson(entry),
+          ];
+        }
+        remoteKnown = true;
+      } catch (error) {
+        // A missing file just means this host has no list yet; anything else
+        // (dropped link, busy SFTP, unreadable file) leaves its state unknown.
+        remoteKnown = isRemoteNotFoundError(error);
       }
     } catch (_) {
-      // Missing file/dir or offline: local wins for now.
+      // Directory setup or transport failure: remote state unknown.
+    }
+    if (!remoteKnown) {
+      // Never merge or push against an unknown remote: that could drop sites
+      // another device wrote.
+      return [
+        for (final site in local)
+          if (!site.deleted) site,
+      ];
     }
     final merged = mergeSites(local, remote);
     if (!remoteExists || _canonical(remote) != _canonical(merged)) {
