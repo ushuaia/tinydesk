@@ -54,11 +54,13 @@ class HostSession {
   }
 
   /// The shell tab currently shown for this host.
+  ///
+  /// Throws when no tab exists (after [disposeTerminals] or if a caller
+  /// closed the last tab): silently creating a controller here would leak
+  /// one nobody disposes.
   TerminalController get terminal {
     if (terminals.isEmpty) {
-      // Only reachable while a session is being torn down; keep callers safe.
-      terminals.add(_createTerminal());
-      activeTerminalIndex = 0;
+      throw StateError('HostSession has no terminal tabs');
     }
     if (activeTerminalIndex >= terminals.length) {
       activeTerminalIndex = terminals.length - 1;

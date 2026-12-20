@@ -51,4 +51,39 @@ void main() {
     await handle.close();
     handle.dispose();
   });
+
+  testWidgets('declining a dirty close keeps the editor controller alive', (
+    tester,
+  ) async {
+    late BuildContext context;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (ctx) {
+            context = ctx;
+            return const SizedBox.shrink();
+          },
+        ),
+      ),
+    );
+
+    final controller = _NoLoadController(
+      session: FakeTunnelSession(),
+      file: RemoteFile(name: 'a.txt', path: '/p/a.txt', isDirectory: false),
+    );
+    controller.dirty = true;
+    final handle = TextDocumentHandle(controller: controller);
+
+    final answer = handle.confirmClose(context);
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    expect(await answer, isFalse);
+    // A declined close must leave the editor usable (not disposed).
+    expect(() => controller.notifyListeners(), returnsNormally);
+    controller.dispose();
+    handle.dispose();
+  });
 }

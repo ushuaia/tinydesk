@@ -85,6 +85,19 @@ void main() {
     expect(ball.bottom, lessThanOrEqualTo(600));
   });
 
+  testWidgets('an unsaved ball rests at the default corner', (tester) async {
+    final controller = FileBrowserController()
+      ..show()
+      ..minimize();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(host(controller));
+    await tester.pump();
+
+    final center = tester.getCenter(find.byIcon(Icons.folder_open));
+    expect(center.dx, closeTo(800 - 12 - 28, 0.01));
+    expect(center.dy, closeTo(600 * 0.42 + 28, 0.01));
+  });
+
   testWidgets('didPopRoute minimizes an expanded browser', (tester) async {
     final controller = FileBrowserController()..show();
     addTearDown(controller.dispose);

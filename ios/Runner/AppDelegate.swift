@@ -74,7 +74,8 @@ enum TinyDeskLanguage {
           let name = (call.arguments as? [String: Any])?["name"] as? String ?? ""
           let store = WKWebsiteDataStore.default()
           store.httpCookieStore.getAllCookies { cookies in
-            for cookie in cookies where cookie.name == name {
+            for cookie in cookies
+              where cookie.name == name && cookie.domain.contains("127.0.0.1") {
               store.httpCookieStore.delete(cookie)
             }
             result(true)

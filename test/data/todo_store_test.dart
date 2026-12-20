@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:tinydesk/data/remote_file.dart';
 import 'package:tinydesk/data/todo_models.dart';
 import 'package:tinydesk/data/todo_store.dart';
 
@@ -48,6 +49,22 @@ String _listsJson(List<TodoList> lists) => jsonEncode({
 });
 
 String _itemJson(TodoItem item) => jsonEncode(item.toJson());
+
+class _UnreadableListsFs extends FakeRemoteFs {
+  @override
+  Future<String> readText(String path) async {
+    if (path.endsWith('/lists.json')) throw StateError('sftp busy');
+    return super.readText(path);
+  }
+}
+
+class _UnreadableItemsFs extends FakeRemoteFs {
+  @override
+  Future<List<RemoteFile>> listDirectory(String path) async {
+    if (path.endsWith('/items')) throw StateError('sftp busy');
+    return super.listDirectory(path);
+  }
+}
 
 void main() {
   setUp(() {
@@ -188,5 +205,48 @@ void main() {
     expect(restored.items['a']!.title, '缓存');
     expect(restored.dirtyIds, {'a'});
     expect(restored.remoteMtimes['a'], 42);
+  });
+
+  test('a lists read failure aborts instead of overwriting the host', () async {
+    final fs = _UnreadableListsFs();
+    fs.put('$_root/lists.json', _listsJson([_list('remote', name: '远端')]));
+    final local = TodoSnapshot(lists: [_list('local', name: '本地')]);
+
+    await expectLater(
+      TodoStore(hostId: 'h1').sync(fs, local),
+      throwsA(isA<StateError>()),
+    );
+
+    expect(fs.files['$_root/lists.json'], contains('"id":"remote"'));
+  });
+
+  test('an items listing failure does not push dirty items', () async {
+    final fs = _UnreadableItemsFs();
+    fs.put(
+      '$_root/items/a.json',
+      _itemJson(_item('a', title: '远端新值', updatedAt: '2026-12-01T12:00:00Z')),
+    );
+    final local = TodoSnapshot(
+      items: {'a': _item('a', title: '本地旧值')},
+      dirtyIds: {'a'},
+    );
+
+    await expectLater(
+      TodoStore(hostId: 'h1').sync(fs, local),
+      throwsA(isA<StateError>()),
+    );
+
+    expect(fs.files['$_root/items/a.json'], contains('远端新值'));
+  });
+
+  test('an unrecognised lists schema is left untouched', () async {
+    final fs = FakeRemoteFs();
+    fs.put('$_root/lists.json', '{"version":99,"lists":"future"}');
+    final local = TodoSnapshot(lists: [_list('local', name: '本地')]);
+
+    final synced = await TodoStore(hostId: 'h1').sync(fs, local);
+
+    expect(fs.files['$_root/lists.json'], '{"version":99,"lists":"future"}');
+    expect(synced.lists.map((l) => l.id), ['local']);
   });
 }

@@ -80,4 +80,41 @@ void main() {
     expect(find.byIcon(Icons.public, skipOffstage: false), findsNWidgets(2));
     expect(find.byType(SiteBrowserPage, skipOffstage: false), findsOneWidget);
   });
+
+  testWidgets('an unsaved ball rests at the default corner', (tester) async {
+    const host = Host(
+      id: 'h1',
+      name: 'dev',
+      host: '10.0.0.2',
+      port: 22,
+      username: 'u',
+      remotePort: 49374,
+      localPort: 49375,
+      autoStartServer: false,
+    );
+    final session = HostSession(
+      host: host,
+      connection: ConnectionController(),
+      privateKey: '',
+    );
+    final controller = session.browser
+      ..show()
+      ..minimize();
+    final manager = _SessionManager(controller, session);
+    addTearDown(manager.dispose);
+    addTearDown(session.connection.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Stack(children: [FloatingBrowserHost(manager: manager)]),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // The hidden window keeps its header mounted (maintainSize), so the last
+    // icon is the ball.
+    final center = tester.getCenter(find.byIcon(Icons.public).last);
+    expect(center.dx, closeTo(800 - 12 - 28, 0.01));
+    expect(center.dy, closeTo(600 * 0.58 + 28, 0.01));
+  });
 }

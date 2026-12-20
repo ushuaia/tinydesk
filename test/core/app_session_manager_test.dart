@@ -50,7 +50,6 @@ class _FakeSession implements TunnelSession {
   Future<Uint8List> readHead(String path, int length) async => Uint8List(0);
 
   @override
-  @override
   Future<String> runCommand(String command) async => '';
 
   @override
@@ -595,6 +594,23 @@ void main() {
     session.selectTerminal(0);
     session.terminals[0].toggleAlt();
     expect(notified, 2);
+  });
+
+  test('closing a terminal tab disposes it and keeps the others', () async {
+    final sessions = <_FakeSession>[];
+    final manager = _manager(sessions);
+    addTearDown(manager.dispose);
+
+    await manager.connect(_host('h1'), 'KEY');
+    final session = manager.activeSession!;
+    final first = session.terminals.first;
+    final second = session.addTerminal();
+
+    await session.closeTerminalAt(1);
+
+    expect(session.terminals, [first]);
+    expect(() => second.addListener(() {}), throwsA(isA<FlutterError>()));
+    expect(session.addTerminal(), isNotNull);
   });
 
   test('closing a session disposes every terminal tab', () async {

@@ -85,4 +85,20 @@ void main() {
 
     expect(controller.visible, isFalse);
   });
+
+  testWidgets('an unsaved ball rests at the default corner', (tester) async {
+    final controller = TodoController()
+      ..show()
+      ..minimize();
+    final manager = _FakeManager(controller);
+    addTearDown(manager.dispose);
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(host(manager));
+    await tester.pump();
+
+    final center = tester.getCenter(find.byIcon(Icons.checklist));
+    expect(center.dx, closeTo(800 - 12 - 28, 0.01));
+    expect(center.dy, closeTo(600 * 0.72 + 28, 0.01));
+  });
 }

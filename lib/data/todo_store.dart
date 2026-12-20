@@ -51,8 +51,9 @@ class TodoStore {
   /// Pulls the host's files, merges them with [local], pushes anything the
   /// host is missing or older, and returns the merged snapshot.
   ///
-  /// Throws only when the host itself is unreachable; individual unreadable
-  /// or corrupt files are skipped so one bad file cannot block the list.
+  /// Throws when the host cannot be reached or its files cannot be read
+  /// (dropped link, busy SFTP); individual unreadable or corrupt item files
+  /// are skipped so one bad file cannot block the list.
   Future<TodoSnapshot> sync(TunnelSession session, TodoSnapshot local) async {
     // `~/.tinydesk` may not exist yet and SFTP mkdir does not create parents.
     final root = await ensureRemoteDir(session, rootSuffix);
@@ -85,7 +86,9 @@ class TodoStore {
         remote = _decodeLists(raw);
         remoteExists = true;
       } catch (_) {
-        // Corrupt JSON: rewrite the merged set below.
+        // Corrupt or unrecognised (e.g. a newer version's schema) file: do
+        // not overwrite it; keep the local lists for this round.
+        return List.of(local);
       }
     }
     final merged = mergeLists(local, remote);
@@ -111,13 +114,12 @@ class TodoStore {
     final mtimes = Map<String, int?>.of(local.remoteMtimes);
 
     final remoteFiles = <String, RemoteFile>{};
-    try {
-      for (final file in await session.listDirectory(itemsDir)) {
-        if (file.isDirectory || !file.name.endsWith('.json')) continue;
-        remoteFiles[file.name] = file;
-      }
-    } catch (_) {
-      // Unreadable directory: fall through with the local snapshot.
+    // A failed listing leaves the remote item set unknown: let it throw so
+    // the caller retries later instead of pushing dirty items over files it
+    // has never compared against.
+    for (final file in await session.listDirectory(itemsDir)) {
+      if (file.isDirectory || !file.name.endsWith('.json')) continue;
+      remoteFiles[file.name] = file;
     }
 
     for (final entry in remoteFiles.entries) {
@@ -176,9 +178,13 @@ class TodoStore {
 
   List<TodoList> _decodeLists(String raw) {
     final decoded = jsonDecode(raw);
-    if (decoded is! Map) return const [];
+    if (decoded is! Map) {
+      throw const FormatException('todolist lists.json is not an object');
+    }
     final rawLists = decoded['lists'];
-    if (rawLists is! List) return const [];
+    if (rawLists is! List) {
+      throw const FormatException('todolist lists.json has no lists array');
+    }
     return [for (final entry in rawLists) ?TodoList.fromJson(entry)];
   }
 

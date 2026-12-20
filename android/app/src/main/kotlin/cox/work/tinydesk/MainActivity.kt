@@ -67,12 +67,16 @@ class MainActivity : FlutterActivity() {
                     // Only expire this host's cookie: cookies are keyed by
                     // host (127.0.0.1), the port lives in the cookie name.
                     val name = call.argument<String>("name") ?: ""
+                    var removed = true
                     if (name.isNotEmpty()) {
                         val cookies = android.webkit.CookieManager.getInstance()
-                        cookies.setCookie("http://127.0.0.1/", "$name=; Max-Age=0; Path=/")
+                        removed = cookies.setCookie(
+                            "http://127.0.0.1/",
+                            "$name=; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/"
+                        )
                         cookies.flush()
                     }
-                    result.success(true)
+                    result.success(removed)
                 }
                 "getSessionCookies" -> {
                     val url = call.argument<String>("url") ?: "http://127.0.0.1/"

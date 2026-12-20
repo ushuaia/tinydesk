@@ -138,4 +138,16 @@ void main() {
     expect(visible.map((s) => s.id), ['a']);
     expect(fs.files['$_root/sites.json'], contains('"id":"r1"'));
   });
+
+  test('an unrecognised sites schema is left untouched', () async {
+    final store = SiteStore(hostId: 'h1');
+    await store.upsert(site(id: 'a', name: 'Local'));
+    final fs = FakeRemoteFs();
+    fs.put('$_root/sites.json', '{"version":9,"sites":"future"}');
+
+    final visible = await store.syncRemote(fs);
+
+    expect(visible.map((s) => s.id), ['a']);
+    expect(fs.files['$_root/sites.json'], '{"version":9,"sites":"future"}');
+  });
 }

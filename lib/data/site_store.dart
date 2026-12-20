@@ -265,14 +265,17 @@ class SiteStore {
         // No file yet: this host has no list and pushing may create it.
         remoteKnown = true;
       } else {
-        remoteExists = true;
         final decoded = jsonDecode(raw);
-        if (decoded is Map && decoded['sites'] is List) {
-          remote = [
-            for (final entry in decoded['sites'] as List)
-              ?SiteEntry.fromJson(entry),
-          ];
+        if (decoded is! Map || decoded['sites'] is! List) {
+          // Valid JSON but not this app's site-list schema (e.g. written by
+          // a newer version): treat as unknown and never overwrite it.
+          throw const FormatException('unexpected sites.json schema');
         }
+        remoteExists = true;
+        remote = [
+          for (final entry in decoded['sites'] as List)
+            ?SiteEntry.fromJson(entry),
+        ];
         remoteKnown = true;
       }
     } catch (_) {

@@ -138,4 +138,28 @@ void main() {
 
     expect(handled, isFalse);
   });
+
+  testWidgets('an unsaved ball rests at the default corner', (tester) async {
+    final manager = AppSessionManager(backgroundTasks: false);
+    addTearDown(() async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      manager.dispose();
+    });
+    manager.terminal.visible = true;
+    manager.terminal.expanded = false;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: FloatingTerminalHost(manager: manager),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final center = tester.getCenter(find.byIcon(Icons.terminal));
+    // 800x600 test surface: right edge - 12, 62% of the bottom limit.
+    expect(center.dx, closeTo(800 - 12 - 28, 0.01));
+    expect(center.dy, closeTo(600 * 0.62 + 28, 0.01));
+  });
 }

@@ -44,16 +44,29 @@ export default class FilePickerPlugin implements FlutterPlugin, MethodCallHandle
           }
         } else if (call.method === 'clearSessionCookie') {
           // Only expire this host's cookie: hosts share 127.0.0.1 and differ
-          // by cookie name (opencode_session_<port>).
+          // by cookie name (opencode_session_<port>). Both Max-Age=0 and a
+          // past Expires are sent so the ArkWeb cookie store evicts it;
+          // read back to report whether it is really gone.
           try {
             const name = call.argument('name') as string;
+            let gone = true;
             if (name && name.length > 0) {
+              const url = 'http://127.0.0.1/';
               webview.WebCookieManager.configCookieSync(
-                'http://127.0.0.1/',
-                `${name}=; Max-Age=0; Path=/`
+                url,
+                `${name}=; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/`
               );
+              try {
+                const raw = webview.WebCookieManager.fetchCookieSync(url) || '';
+                gone = !raw
+                  .split(';')
+                  .some((pair: string) => pair.trim().startsWith(`${name}=`));
+              } catch (error) {
+                // No cookie left for the URL (or it cannot be read): done.
+                gone = true;
+              }
             }
-            result.success(true);
+            result.success(gone);
           } catch (error) {
             result.success(false);
           }
