@@ -875,90 +875,102 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
   }
 
   /// Chrome-style toolbar: ← → ⟳ on the left, a rounded address pill to
-  /// their right.
+  /// their right. Phones get a tighter rhythm so the pill keeps more of the
+  /// row; all three buttons stay visible.
   Widget _omniboxRow(BuildContext context, ColorScheme scheme) {
     final tab = _activeTab;
     final controller = tab?.controller;
-    return Container(
-      key: const ValueKey('browser-toolbar'),
-      height: 44,
-      decoration: BoxDecoration(
-        color: scheme.surface,
-        border: Border(
-          bottom: BorderSide(color: scheme.outlineVariant, width: 0.5),
-        ),
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 6),
-      child: Row(
-        children: [
-          _navButton(
-            scheme,
-            key: const ValueKey('browser-back'),
-            icon: Icons.arrow_back,
-            onPressed: tab == null
-                ? null
-                : () async {
-                    if (controller != null && await controller.canGoBack()) {
-                      unawaited(controller.goBack());
-                    } else {
-                      _goHome();
-                    }
-                  },
-          ),
-          _navButton(
-            scheme,
-            key: const ValueKey('browser-forward'),
-            icon: Icons.arrow_forward,
-            onPressed: tab == null || !tab.canGoForward
-                ? null
-                : () async {
-                    if (controller != null && await controller.canGoForward()) {
-                      unawaited(controller.goForward());
-                    }
-                  },
-          ),
-          _navButton(
-            scheme,
-            key: const ValueKey('browser-reload'),
-            icon: Icons.refresh,
-            onPressed: tab == null ? null : () => unawaited(_reload()),
-          ),
-          const SizedBox(width: 4),
-          Expanded(
-            child: Container(
-              height: 34,
-              decoration: BoxDecoration(
-                color: scheme.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(17),
-              ),
-              child: TextField(
-                controller: _omnibox,
-                focusNode: _omniboxFocus,
-                style: const TextStyle(fontSize: 13),
-                textAlignVertical: TextAlignVertical.center,
-                decoration: InputDecoration(
-                  isDense: true,
-                  border: InputBorder.none,
-                  // Room on both sides so long URLs do not run into the pill's
-                  // rounded edges.
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 8,
-                  ),
-                  hintText: AppL10n.t.browserOmniboxHint,
-                  hintStyle: TextStyle(
-                    fontSize: 13,
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-                onTapOutside: (_) => _omniboxFocus.unfocus(),
-                textInputAction: TextInputAction.go,
-                onSubmitted: (value) => unawaited(_submitOmnibox(value)),
-              ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxWidth < 500;
+        final buttonSize = compact ? 30.0 : 36.0;
+        return Container(
+          key: const ValueKey('browser-toolbar'),
+          height: 44,
+          decoration: BoxDecoration(
+            color: scheme.surface,
+            border: Border(
+              bottom: BorderSide(color: scheme.outlineVariant, width: 0.5),
             ),
           ),
-        ],
-      ),
+          padding: EdgeInsets.symmetric(horizontal: compact ? 4 : 6),
+          child: Row(
+            children: [
+              _navButton(
+                scheme,
+                key: const ValueKey('browser-back'),
+                icon: Icons.arrow_back,
+                size: buttonSize,
+                onPressed: tab == null
+                    ? null
+                    : () async {
+                        if (controller != null &&
+                            await controller.canGoBack()) {
+                          unawaited(controller.goBack());
+                        } else {
+                          _goHome();
+                        }
+                      },
+              ),
+              _navButton(
+                scheme,
+                key: const ValueKey('browser-forward'),
+                icon: Icons.arrow_forward,
+                size: buttonSize,
+                onPressed: tab == null || !tab.canGoForward
+                    ? null
+                    : () async {
+                        if (controller != null &&
+                            await controller.canGoForward()) {
+                          unawaited(controller.goForward());
+                        }
+                      },
+              ),
+              _navButton(
+                scheme,
+                key: const ValueKey('browser-reload'),
+                icon: Icons.refresh,
+                size: buttonSize,
+                onPressed: tab == null ? null : () => unawaited(_reload()),
+              ),
+              SizedBox(width: compact ? 2 : 4),
+              Expanded(
+                child: Container(
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: scheme.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(17),
+                  ),
+                  child: TextField(
+                    controller: _omnibox,
+                    focusNode: _omniboxFocus,
+                    style: const TextStyle(fontSize: 13),
+                    textAlignVertical: TextAlignVertical.center,
+                    decoration: InputDecoration(
+                      isDense: true,
+                      border: InputBorder.none,
+                      // Room on both sides so long URLs do not run into the
+                      // pill's rounded edges.
+                      contentPadding: EdgeInsets.symmetric(
+                        horizontal: compact ? 12 : 14,
+                        vertical: 8,
+                      ),
+                      hintText: AppL10n.t.browserOmniboxHint,
+                      hintStyle: TextStyle(
+                        fontSize: 13,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                    onTapOutside: (_) => _omniboxFocus.unfocus(),
+                    textInputAction: TextInputAction.go,
+                    onSubmitted: (value) => unawaited(_submitOmnibox(value)),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -966,6 +978,7 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
     ColorScheme scheme, {
     required Key key,
     required IconData icon,
+    required double size,
     required VoidCallback? onPressed,
   }) {
     return IconButton(
@@ -978,10 +991,10 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
         disabledForegroundColor: scheme.onSurfaceVariant.withValues(
           alpha: 0.38,
         ),
-        iconSize: 20,
+        iconSize: size <= 30 ? 18 : 20,
         padding: EdgeInsets.zero,
-        minimumSize: const Size(36, 36),
-        fixedSize: const Size(36, 36),
+        minimumSize: Size.square(size),
+        fixedSize: Size.square(size),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       ),
     );
