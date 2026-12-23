@@ -1359,7 +1359,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get browserOmniboxHint => '输入站点地址';
 
   @override
-  String get browserAddressBar => '地址栏';
+  String get browserAddressBar => '点击显示地址';
 
   @override
   String get browserAddressClose => '关闭地址栏';

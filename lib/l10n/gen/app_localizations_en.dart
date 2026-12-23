@@ -1420,7 +1420,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get browserOmniboxHint => 'Type a site address';
 
   @override
-  String get browserAddressBar => 'Address bar';
+  String get browserAddressBar => 'Tap to show address';
 
   @override
   String get browserAddressClose => 'Close address bar';

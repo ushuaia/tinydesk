@@ -1058,13 +1058,13 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
             label: AppL10n.t.browserAddressBar,
             child: Material(
               color: scheme.surfaceContainerHighest,
-              borderRadius: BorderRadius.circular(17),
+              borderRadius: BorderRadius.circular(15),
               clipBehavior: Clip.antiAlias,
               child: InkWell(
                 key: const ValueKey('browser-address-button'),
                 onTap: _openAddressEditor,
                 child: SizedBox(
-                  height: 34,
+                  height: 30,
                   child: Center(
                     child: Text(
                       AppL10n.t.browserAddressBar,
@@ -1092,10 +1092,10 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
       children: [
         Expanded(
           child: Container(
-            height: 34,
+            height: 30,
             decoration: BoxDecoration(
               color: scheme.surfaceContainerHighest,
-              borderRadius: BorderRadius.circular(17),
+              borderRadius: BorderRadius.circular(15),
             ),
             child: TextField(
               controller: _omnibox,
@@ -1107,7 +1107,7 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
                 border: InputBorder.none,
                 contentPadding: const EdgeInsets.symmetric(
                   horizontal: 12,
-                  vertical: 8,
+                  vertical: 4,
                 ),
                 hintText: AppL10n.t.browserOmniboxHint,
                 hintStyle: TextStyle(
@@ -1149,11 +1149,7 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
             alignment: Alignment.center,
             clipBehavior: Clip.none,
             children: [
-              Icon(
-                Icons.tab_unselected,
-                size: 18,
-                color: scheme.onSurfaceVariant,
-              ),
+              Icon(Icons.filter_none, size: 18, color: scheme.onSurfaceVariant),
               if (_tabs.isNotEmpty)
                 Positioned(
                   right: 0,

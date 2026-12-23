@@ -417,7 +417,7 @@
   "siteNotInList": "该地址不在站点列表中，请先添加站点",
   "browserBackHome": "返回导航页",
   "browserOmniboxHint": "输入站点地址",
-  "browserAddressBar": "地址栏",
+  "browserAddressBar": "点击显示地址",
   "browserAddressClose": "关闭地址栏",
   "browserTabsTitle": "标签页",
   "browserNoTabs": "没有打开的标签页",

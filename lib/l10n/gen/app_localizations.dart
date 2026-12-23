@@ -2555,7 +2555,7 @@ abstract class AppLocalizations {
   /// No description provided for @browserAddressBar.
   ///
   /// In en, this message translates to:
-  /// **'Address bar'**
+  /// **'Tap to show address'**
   String get browserAddressBar;
 
   /// No description provided for @browserAddressClose.

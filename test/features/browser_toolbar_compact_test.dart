@@ -87,7 +87,14 @@ void main() {
     }
     expect(addressButton, findsOneWidget);
     expect(tabMenu, findsOneWidget);
-    expect(find.text('Address bar'), findsOneWidget);
+    expect(find.text('Tap to show address'), findsOneWidget);
+    expect(
+      find.descendant(of: tabMenu, matching: find.byIcon(Icons.filter_none)),
+      findsOneWidget,
+    );
+    // Every button in the compact row shares the 30px height.
+    expect(tester.getSize(addressButton).height, 30);
+    expect(tester.getSize(tabMenu).height, 30);
     expect(
       find.descendant(of: toolbar, matching: find.byType(TextField)),
       findsNothing,
@@ -123,9 +130,9 @@ void main() {
     await tester.pumpWidget(_browserPage());
     await tester.pumpAndSettle();
 
-    // Default compact state: an "Address bar" button, not a URL/input.
+    // Default compact state: an address button, not a URL/input.
     expect(find.byKey(const ValueKey('browser-address-button')), findsOne);
-    expect(find.text('Address bar'), findsOneWidget);
+    expect(find.text('Tap to show address'), findsOneWidget);
     expect(
       find.descendant(
         of: find.byKey(const ValueKey('browser-toolbar')),

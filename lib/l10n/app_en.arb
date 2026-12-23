@@ -829,7 +829,7 @@
   "siteNotInList": "This address is not in the site list — add it first",
   "browserBackHome": "Back to the site list",
   "browserOmniboxHint": "Type a site address",
-  "browserAddressBar": "Address bar",
+  "browserAddressBar": "Tap to show address",
   "browserAddressClose": "Close address bar",
   "browserTabsTitle": "Tabs",
   "browserNoTabs": "No open tabs",
