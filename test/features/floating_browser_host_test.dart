@@ -81,6 +81,72 @@ void main() {
     expect(find.byType(SiteBrowserPage, skipOffstage: false), findsOneWidget);
   });
 
+  testWidgets('system back closes the phone address editor before minimizing', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    const host = Host(
+      id: 'h1',
+      name: 'dev',
+      host: '10.0.0.2',
+      port: 22,
+      username: 'u',
+      remotePort: 49374,
+      localPort: 49375,
+      autoStartServer: false,
+    );
+    final session = HostSession(
+      host: host,
+      connection: ConnectionController(),
+      privateKey: '',
+    );
+    final controller = session.browser..show();
+    final manager = _SessionManager(controller, session);
+    addTearDown(manager.dispose);
+    addTearDown(session.connection.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Stack(children: [FloatingBrowserHost(manager: manager)]),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('browser-address-button')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('browser-address-close')), findsOneWidget);
+
+    // First back dismisses the editor and keeps the window open.
+    expect(manager.handleBrowserBack(), isTrue);
+    await tester.pumpAndSettle();
+    expect(controller.expanded, isTrue);
+    expect(find.byKey(const ValueKey('browser-address-close')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('browser-address-button')),
+      findsOneWidget,
+    );
+
+    // The next back minimizes the window as before.
+    expect(manager.handleBrowserBack(), isTrue);
+    await tester.pumpAndSettle();
+    expect(controller.expanded, isFalse);
+
+    // A platform back route through the host observer takes the same path.
+    controller.show();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('browser-address-button')));
+    await tester.pumpAndSettle();
+    final handled = await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(handled, isTrue);
+    expect(controller.expanded, isTrue);
+    expect(find.byKey(const ValueKey('browser-address-close')), findsNothing);
+  });
+
   testWidgets('an unsaved ball rests at the default corner', (tester) async {
     const host = Host(
       id: 'h1',

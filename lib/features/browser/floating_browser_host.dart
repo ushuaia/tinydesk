@@ -48,9 +48,8 @@ class _FloatingBrowserHostState extends State<FloatingBrowserHost>
   @override
   Future<bool> didPopRoute() async {
     final controller = widget.manager.browser;
-    if (controller == null || !controller.expanded) return false;
-    controller.minimize();
-    return true;
+    if (controller == null) return false;
+    return controller.handleBack();
   }
 
   Future<void> _loadBallOffset() async {
@@ -161,6 +160,7 @@ class _FloatingBrowserHostState extends State<FloatingBrowserHost>
         connection: session.connection,
         onReconnect: () => widget.manager.retry(session.host.id),
         isLocal: session.host.isLocal,
+        browserController: session.browser,
       ),
     );
   }

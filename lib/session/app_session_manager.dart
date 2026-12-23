@@ -172,12 +172,12 @@ class AppSessionManager extends ChangeNotifier with WidgetsBindingObserver {
     return true;
   }
 
-  /// Back gesture for the browser window: minimize instead of leaving.
+  /// Handles a system back gesture: the browser page can dismiss the compact
+  /// address editor first; otherwise an expanded window minimizes.
   bool handleBrowserBack() {
     final controller = browser;
-    if (controller == null || !controller.expanded) return false;
-    controller.minimize();
-    return true;
+    if (controller == null) return false;
+    return controller.handleBack();
   }
 
   /// Cmd+~: cycles through the main page and every open overlay (terminal /

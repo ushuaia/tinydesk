@@ -1,7 +1,6 @@
 import 'dart:async';
 
-import 'dart:io';
-
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
@@ -11,6 +10,7 @@ import '../../core/connection_state.dart';
 import '../../data/browser_session.dart';
 import '../../data/browser_sync.dart';
 import '../../data/site_store.dart';
+import '../../session/browser_controller.dart';
 import '../../ssh/tunnel_session.dart';
 import '../workspace/floating_window_header.dart';
 
@@ -39,6 +39,7 @@ class SiteBrowserPage extends StatefulWidget {
     this.connection,
     this.onReconnect,
     this.openForward,
+    this.browserController,
   });
 
   final String hostName;
@@ -63,6 +64,10 @@ class SiteBrowserPage extends StatefulWidget {
   /// Opens the forwards; defaults to [SshTunnelSession.openSiteForward].
   /// Overridable so tests can run without a real SSH tunnel.
   final SiteForwardOpener? openForward;
+
+  /// Floating-window state; the page registers a back handler so a system
+  /// back closes the compact address editor before the window minimizes.
+  final BrowserController? browserController;
 
   @override
   State<SiteBrowserPage> createState() => _SiteBrowserPageState();
@@ -115,6 +120,10 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
   bool _restoring = false;
   int _active = -1;
 
+  /// Narrow-screen mode: the address bar shows a button that swaps the top
+  /// row for a full-width editor until submitted or dismissed.
+  bool _addressEditing = false;
+
   /// Live forwards by site id, all opened on [_forwardsTunnel].
   final Map<String, ForwardCloser> _forwards = {};
   TunnelSession? _forwardsTunnel;
@@ -137,6 +146,7 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
   void initState() {
     super.initState();
     _attachConnection(widget.connection);
+    widget.browserController?.attachBackHandler(_handleBackIfEditing);
     _syncTimer = Timer.periodic(
       const Duration(seconds: 30),
       (_) => unawaited(_syncNow()),
@@ -150,6 +160,10 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
     if (!identical(oldWidget.connection, widget.connection)) {
       oldWidget.connection?.removeListener(_onConnectionChanged);
       _attachConnection(widget.connection);
+    }
+    if (!identical(oldWidget.browserController, widget.browserController)) {
+      oldWidget.browserController?.attachBackHandler(null);
+      widget.browserController?.attachBackHandler(_handleBackIfEditing);
     }
   }
 
@@ -165,6 +179,7 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
   @override
   void dispose() {
     widget.connection?.removeListener(_onConnectionChanged);
+    widget.browserController?.attachBackHandler(null);
     _syncTimer?.cancel();
     final closers = _forwards.values.toList();
     _forwards.clear();
@@ -651,7 +666,7 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
 
   void _syncOmnibox(_BrowserTab tab) {
     // While the user is typing in the address bar, leave their text alone.
-    if (_omniboxFocus.hasFocus) return;
+    if (_omniboxFocus.hasFocus || _addressEditing) return;
     _omnibox.text = tab.address;
   }
 
@@ -661,6 +676,10 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
     _omniboxFocus.unfocus();
     final text = _home ? '' : _activeTab?.address ?? '';
     if (_omnibox.text != text) _omnibox.text = text;
+    if (_addressEditing) {
+      _addressEditing = false;
+      if (mounted) setState(() {});
+    }
   }
 
   /// Asks the WebView whether it has forward history; the delegate does not
@@ -805,6 +824,7 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
         pathOverride: _pathWithQuery(uri),
         newTab: _newTabPending || !_tabs.any((tab) => tab.site.id == site.id),
       );
+      if (mounted) _syncOmniboxToActive();
       return;
     }
     if (mounted) {
@@ -817,18 +837,39 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Material(
-      child: Column(
-        children: [
-          FloatingWindowHeader(
-            leadingInset: Platform.isMacOS ? 88 : 0,
-            leadingIcon: Icons.public,
-            title: '${AppL10n.t.browserTitle} · ${widget.hostName}',
-          ),
-          if (_tabs.isNotEmpty) _tabStrip(context),
-          _omniboxRow(context, scheme),
-          Expanded(child: _content(context)),
-        ],
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final compact = constraints.maxWidth < 500;
+          return Column(
+            children: [
+              _topChrome(context, scheme, compact),
+              Expanded(child: _content(context, compact)),
+            ],
+          );
+        },
       ),
+    );
+  }
+
+  /// Space kept clear at the left for the macOS traffic lights when the
+  /// system title bar is merged into the surface.
+  double get _macLeadingInset =>
+      defaultTargetPlatform == TargetPlatform.macOS ? 88 : 0;
+
+  /// Wide screens keep the original three rows (window header, tab strip,
+  /// address row); phones fold all three into one toolbar row.
+  Widget _topChrome(BuildContext context, ColorScheme scheme, bool compact) {
+    if (compact) return _compactBar(context, scheme);
+    return Column(
+      children: [
+        FloatingWindowHeader(
+          leadingInset: _macLeadingInset,
+          leadingIcon: Icons.public,
+          title: '${AppL10n.t.browserTitle} · ${widget.hostName}',
+        ),
+        if (_tabs.isNotEmpty) _tabStrip(context),
+        _omniboxRow(context, scheme),
+      ],
     );
   }
 
@@ -838,6 +879,7 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
     final scheme = Theme.of(context).colorScheme;
     bool active(int index) => index == _active && !_home;
     return Container(
+      key: const ValueKey('browser-tab-strip'),
       width: double.infinity,
       height: 44,
       color: scheme.surface,
@@ -852,15 +894,7 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
               _BrowserTabChip(
                 label: _tabs[i].site.name,
                 active: active(i),
-                onTap: () {
-                  setState(() {
-                    _active = i;
-                    _home = false;
-                    _newTabPending = false;
-                  });
-                  _syncOmniboxToActive();
-                  unawaited(_persistSession());
-                },
+                onTap: () => _selectTab(i),
                 onClose: () => unawaited(_closeTab(i)),
               ),
             ],
@@ -874,101 +908,423 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
     );
   }
 
-  /// Chrome-style toolbar: ← → ⟳ on the left, a rounded address pill to
-  /// their right. Phones get a tighter rhythm so the pill keeps more of the
-  /// row; all three buttons stay visible.
+  /// Chrome-style toolbar for wide windows: ← → ⟳ on the left, a rounded
+  /// address pill to their right.
   Widget _omniboxRow(BuildContext context, ColorScheme scheme) {
     final tab = _activeTab;
-    final controller = tab?.controller;
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final compact = constraints.maxWidth < 500;
-        final buttonSize = compact ? 30.0 : 36.0;
-        return Container(
-          key: const ValueKey('browser-toolbar'),
-          height: 44,
-          decoration: BoxDecoration(
-            color: scheme.surface,
-            border: Border(
-              bottom: BorderSide(color: scheme.outlineVariant, width: 0.5),
+    return Container(
+      key: const ValueKey('browser-toolbar'),
+      height: 44,
+      decoration: BoxDecoration(
+        color: scheme.surface,
+        border: Border(
+          bottom: BorderSide(color: scheme.outlineVariant, width: 0.5),
+        ),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+      child: Row(
+        children: [
+          _navButton(
+            scheme,
+            key: const ValueKey('browser-back'),
+            icon: Icons.arrow_back,
+            size: 36,
+            onPressed: _backAction(tab),
+          ),
+          _navButton(
+            scheme,
+            key: const ValueKey('browser-forward'),
+            icon: Icons.arrow_forward,
+            size: 36,
+            onPressed: _forwardAction(tab),
+          ),
+          _navButton(
+            scheme,
+            key: const ValueKey('browser-reload'),
+            icon: Icons.refresh,
+            size: 36,
+            onPressed: tab == null ? null : () => unawaited(_reload()),
+          ),
+          const SizedBox(width: 4),
+          Expanded(
+            child: Container(
+              height: 34,
+              decoration: BoxDecoration(
+                color: scheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(17),
+              ),
+              child: TextField(
+                controller: _omnibox,
+                focusNode: _omniboxFocus,
+                style: const TextStyle(fontSize: 13),
+                textAlignVertical: TextAlignVertical.center,
+                decoration: InputDecoration(
+                  isDense: true,
+                  border: InputBorder.none,
+                  // Room on both sides so long URLs do not run into the
+                  // pill's rounded edges.
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 8,
+                  ),
+                  hintText: AppL10n.t.browserOmniboxHint,
+                  hintStyle: TextStyle(
+                    fontSize: 13,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+                onTapOutside: (_) => _omniboxFocus.unfocus(),
+                textInputAction: TextInputAction.go,
+                onSubmitted: (value) => unawaited(_submitOmnibox(value)),
+              ),
             ),
           ),
-          padding: EdgeInsets.symmetric(horizontal: compact ? 4 : 6),
-          child: Row(
-            children: [
-              _navButton(
-                scheme,
-                key: const ValueKey('browser-back'),
-                icon: Icons.arrow_back,
-                size: buttonSize,
-                onPressed: tab == null
-                    ? null
-                    : () async {
-                        if (controller != null &&
-                            await controller.canGoBack()) {
-                          unawaited(controller.goBack());
-                        } else {
-                          _goHome();
-                        }
-                      },
-              ),
-              _navButton(
-                scheme,
-                key: const ValueKey('browser-forward'),
-                icon: Icons.arrow_forward,
-                size: buttonSize,
-                onPressed: tab == null || !tab.canGoForward
-                    ? null
-                    : () async {
-                        if (controller != null &&
-                            await controller.canGoForward()) {
-                          unawaited(controller.goForward());
-                        }
-                      },
-              ),
-              _navButton(
-                scheme,
-                key: const ValueKey('browser-reload'),
-                icon: Icons.refresh,
-                size: buttonSize,
-                onPressed: tab == null ? null : () => unawaited(_reload()),
-              ),
-              SizedBox(width: compact ? 2 : 4),
-              Expanded(
-                child: Container(
+        ],
+      ),
+    );
+  }
+
+  VoidCallback? _backAction(_BrowserTab? tab) {
+    if (tab == null) return null;
+    final controller = tab.controller;
+    return () async {
+      if (controller != null && await controller.canGoBack()) {
+        unawaited(controller.goBack());
+      } else {
+        _goHome();
+      }
+    };
+  }
+
+  VoidCallback? _forwardAction(_BrowserTab? tab) {
+    if (tab == null || !tab.canGoForward) return null;
+    final controller = tab.controller;
+    return () async {
+      if (controller != null && await controller.canGoForward()) {
+        unawaited(controller.goForward());
+      }
+    };
+  }
+
+  /// Phones get one 44px row instead of the header, tab strip and address
+  /// row: ← → ⟳ [Address bar] [tabs]. Tapping the address button swaps the
+  /// row for a full-width editor; × cancels it.
+  Widget _compactBar(BuildContext context, ColorScheme scheme) {
+    return Container(
+      key: const ValueKey('browser-toolbar'),
+      height: 44,
+      decoration: BoxDecoration(
+        color: scheme.surface,
+        border: Border(
+          bottom: BorderSide(color: scheme.outlineVariant, width: 0.5),
+        ),
+      ),
+      padding: EdgeInsets.only(left: _macLeadingInset + 4, right: 4),
+      child: _addressEditing
+          ? _compactAddressEditor(context, scheme)
+          : _compactAddressRow(context, scheme),
+    );
+  }
+
+  Widget _compactAddressRow(BuildContext context, ColorScheme scheme) {
+    final tab = _activeTab;
+    return Row(
+      children: [
+        _navButton(
+          scheme,
+          key: const ValueKey('browser-back'),
+          icon: Icons.arrow_back,
+          size: 30,
+          onPressed: _backAction(tab),
+        ),
+        _navButton(
+          scheme,
+          key: const ValueKey('browser-forward'),
+          icon: Icons.arrow_forward,
+          size: 30,
+          onPressed: _forwardAction(tab),
+        ),
+        _navButton(
+          scheme,
+          key: const ValueKey('browser-reload'),
+          icon: Icons.refresh,
+          size: 30,
+          onPressed: tab == null ? null : () => unawaited(_reload()),
+        ),
+        const SizedBox(width: 2),
+        Expanded(
+          child: Semantics(
+            button: true,
+            label: AppL10n.t.browserAddressBar,
+            child: Material(
+              color: scheme.surfaceContainerHighest,
+              borderRadius: BorderRadius.circular(17),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                key: const ValueKey('browser-address-button'),
+                onTap: _openAddressEditor,
+                child: SizedBox(
                   height: 34,
-                  decoration: BoxDecoration(
-                    color: scheme.surfaceContainerHighest,
-                    borderRadius: BorderRadius.circular(17),
-                  ),
-                  child: TextField(
-                    controller: _omnibox,
-                    focusNode: _omniboxFocus,
-                    style: const TextStyle(fontSize: 13),
-                    textAlignVertical: TextAlignVertical.center,
-                    decoration: InputDecoration(
-                      isDense: true,
-                      border: InputBorder.none,
-                      // Room on both sides so long URLs do not run into the
-                      // pill's rounded edges.
-                      contentPadding: EdgeInsets.symmetric(
-                        horizontal: compact ? 12 : 14,
-                        vertical: 8,
-                      ),
-                      hintText: AppL10n.t.browserOmniboxHint,
-                      hintStyle: TextStyle(
+                  child: Center(
+                    child: Text(
+                      AppL10n.t.browserAddressBar,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
                         fontSize: 13,
                         color: scheme.onSurfaceVariant,
                       ),
                     ),
-                    onTapOutside: (_) => _omniboxFocus.unfocus(),
-                    textInputAction: TextInputAction.go,
-                    onSubmitted: (value) => unawaited(_submitOmnibox(value)),
                   ),
                 ),
               ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 2),
+        _compactTabButton(scheme, 30),
+      ],
+    );
+  }
+
+  Widget _compactAddressEditor(BuildContext context, ColorScheme scheme) {
+    return Row(
+      children: [
+        Expanded(
+          child: Container(
+            height: 34,
+            decoration: BoxDecoration(
+              color: scheme.surfaceContainerHighest,
+              borderRadius: BorderRadius.circular(17),
+            ),
+            child: TextField(
+              controller: _omnibox,
+              focusNode: _omniboxFocus,
+              style: const TextStyle(fontSize: 13),
+              textAlignVertical: TextAlignVertical.center,
+              decoration: InputDecoration(
+                isDense: true,
+                border: InputBorder.none,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
+                hintText: AppL10n.t.browserOmniboxHint,
+                hintStyle: TextStyle(
+                  fontSize: 13,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+              onTapOutside: (_) => _closeAddressEditor(),
+              textInputAction: TextInputAction.go,
+              onSubmitted: (value) => unawaited(_submitOmnibox(value)),
+            ),
+          ),
+        ),
+        const SizedBox(width: 2),
+        _navButton(
+          scheme,
+          key: const ValueKey('browser-address-close'),
+          icon: Icons.close,
+          size: 30,
+          tooltip: AppL10n.t.browserAddressClose,
+          onPressed: _closeAddressEditor,
+        ),
+      ],
+    );
+  }
+
+  Widget _compactTabButton(ColorScheme scheme, double size) {
+    return Semantics(
+      button: true,
+      label: AppL10n.t.browserTabsTitle,
+      child: InkWell(
+        key: const ValueKey('browser-tab-menu'),
+        borderRadius: BorderRadius.circular(size / 2),
+        onTap: () => unawaited(_showTabsSheet()),
+        child: SizedBox(
+          width: size,
+          height: size,
+          child: Stack(
+            alignment: Alignment.center,
+            clipBehavior: Clip.none,
+            children: [
+              Icon(
+                Icons.tab_unselected,
+                size: 18,
+                color: scheme.onSurfaceVariant,
+              ),
+              if (_tabs.isNotEmpty)
+                Positioned(
+                  right: 0,
+                  top: 0,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 3,
+                      vertical: 1,
+                    ),
+                    constraints: const BoxConstraints(
+                      minWidth: 13,
+                      minHeight: 13,
+                    ),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: scheme.primary,
+                      borderRadius: BorderRadius.circular(7),
+                    ),
+                    child: Text(
+                      _tabs.length > 9 ? '9+' : '${_tabs.length}',
+                      style: TextStyle(
+                        fontSize: 9,
+                        height: 1,
+                        fontWeight: FontWeight.w600,
+                        color: scheme.onPrimary,
+                      ),
+                    ),
+                  ),
+                ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  void _openAddressEditor() {
+    if (_addressEditing) return;
+    final address = _home ? '' : (_activeTab?.address ?? '');
+    _omnibox.value = TextEditingValue(
+      text: address,
+      selection: TextSelection.collapsed(offset: address.length),
+    );
+    setState(() => _addressEditing = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_addressEditing) return;
+      _omniboxFocus.requestFocus();
+      if (_omnibox.text.isNotEmpty) {
+        _omnibox.selection = TextSelection(
+          baseOffset: 0,
+          extentOffset: _omnibox.text.length,
+        );
+      }
+    });
+  }
+
+  void _closeAddressEditor() {
+    if (!_addressEditing) return;
+    _syncOmniboxToActive();
+  }
+
+  bool _handleBackIfEditing() {
+    if (!_addressEditing) return false;
+    _closeAddressEditor();
+    return true;
+  }
+
+  void _selectTab(int index) {
+    if (index < 0 || index >= _tabs.length) return;
+    setState(() {
+      _active = index;
+      _home = false;
+      _newTabPending = false;
+    });
+    _syncOmniboxToActive();
+    unawaited(_persistSession());
+  }
+
+  /// Narrow-screen tab switcher: opens a bottom sheet listing the tabs with
+  /// close buttons plus the new-tab entry that the wide tab strip shows.
+  Future<void> _showTabsSheet() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) {
+        return StatefulBuilder(
+          builder: (context, setSheetState) {
+            final scheme = Theme.of(context).colorScheme;
+            return SafeArea(
+              top: false,
+              child: Column(
+                key: const ValueKey('browser-tabs-sheet'),
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                    child: Row(
+                      children: [
+                        Text(
+                          AppL10n.t.browserTabsTitle,
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                      ],
+                    ),
+                  ),
+                  ListTile(
+                    key: const ValueKey('browser-sheet-new-tab'),
+                    leading: const Icon(Icons.add),
+                    title: Text(AppL10n.t.newTab),
+                    onTap: () {
+                      Navigator.of(sheetContext).pop();
+                      _newTab();
+                    },
+                  ),
+                  const Divider(height: 1),
+                  if (_tabs.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 24),
+                      child: Text(
+                        AppL10n.t.browserNoTabs,
+                        style: TextStyle(color: scheme.onSurfaceVariant),
+                      ),
+                    )
+                  else
+                    Flexible(
+                      child: ListView(
+                        shrinkWrap: true,
+                        children: [
+                          for (var i = 0; i < _tabs.length; i++)
+                            ListTile(
+                              key: ValueKey('browser-sheet-tab-$i'),
+                              selected: i == _active && !_home,
+                              leading: Container(
+                                width: 8,
+                                height: 8,
+                                decoration: BoxDecoration(
+                                  color: i == _active && !_home
+                                      ? scheme.primary
+                                      : scheme.outlineVariant,
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                              title: Text(
+                                _tabs[i].site.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              trailing: IconButton(
+                                key: ValueKey('browser-sheet-close-$i'),
+                                icon: const Icon(Icons.close, size: 18),
+                                tooltip: AppL10n.t.close,
+                                onPressed: () async {
+                                  await _closeTab(i);
+                                  if (sheetContext.mounted) {
+                                    setSheetState(() {});
+                                  }
+                                },
+                              ),
+                              onTap: () {
+                                _selectTab(i);
+                                Navigator.of(sheetContext).pop();
+                              },
+                            ),
+                        ],
+                      ),
+                    ),
+                  const SizedBox(height: 8),
+                ],
+              ),
+            );
+          },
         );
       },
     );
@@ -980,12 +1336,13 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
     required IconData icon,
     required double size,
     required VoidCallback? onPressed,
+    String tooltip = '',
   }) {
     return IconButton(
       key: key,
       onPressed: onPressed,
       icon: Icon(icon),
-      tooltip: '',
+      tooltip: tooltip.isEmpty ? null : tooltip,
       style: IconButton.styleFrom(
         foregroundColor: scheme.onSurfaceVariant,
         disabledForegroundColor: scheme.onSurfaceVariant.withValues(
@@ -1000,10 +1357,10 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
     );
   }
 
-  Widget _content(BuildContext context) {
+  Widget _content(BuildContext context, bool compact) {
     if (!_loaded) return const Center(child: CircularProgressIndicator());
     if (_home || _activeTab == null) {
-      return _siteList(context);
+      return _siteList(context, compact);
     }
     final tab = _activeTab!;
     if (tab.reconnecting) {
@@ -1049,7 +1406,73 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
     );
   }
 
-  Widget _siteList(BuildContext context) {
+  Widget _siteList(BuildContext context, bool compact) {
+    final list = _sites.isEmpty
+        ? Center(child: Text(AppL10n.t.sitesEmpty))
+        : ListView(
+            children: [
+              for (final site in _sites)
+                ListTile(
+                  key: ValueKey('browser-site-${site.id}'),
+                  leading: Icon(
+                    site.scheme == 'https' ? Icons.lock_outline : Icons.link,
+                    size: 20,
+                  ),
+                  title: Text(
+                    site.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  subtitle: Text(
+                    '${site.scheme}://${site.targetHost}:${site.targetPort}${site.path}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  onTap: () =>
+                      unawaited(_openSite(site, newTab: _newTabPending)),
+                  trailing: PopupMenuButton<String>(
+                    tooltip: '',
+                    onSelected: (value) {
+                      if (value == 'edit') {
+                        unawaited(_addOrEditSite(site));
+                      }
+                      if (value == 'delete') {
+                        unawaited(_deleteSite(site));
+                      }
+                    },
+                    itemBuilder: (_) => [
+                      PopupMenuItem(
+                        value: 'edit',
+                        child: Text(AppL10n.t.siteEditTitle),
+                      ),
+                      PopupMenuItem(
+                        value: 'delete',
+                        child: Text(AppL10n.t.delete),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          );
+    // Phones drop the extra "Browser +" title row so the site list sits
+    // directly under the single toolbar row; "+" becomes a floating button.
+    if (compact) {
+      return Stack(
+        children: [
+          Positioned.fill(child: list),
+          Positioned(
+            right: 16,
+            bottom: 16,
+            child: FloatingActionButton(
+              key: const ValueKey('browser-add-site'),
+              onPressed: () => unawaited(_addOrEditSite()),
+              tooltip: AppL10n.t.siteNewTitle,
+              child: const Icon(Icons.add),
+            ),
+          ),
+        ],
+      );
+    }
     return Column(
       children: [
         SizedBox(
@@ -1072,57 +1495,7 @@ class _SiteBrowserPageState extends State<SiteBrowserPage> {
           ),
         ),
         const Divider(height: 1),
-        Expanded(
-          child: _sites.isEmpty
-              ? Center(child: Text(AppL10n.t.sitesEmpty))
-              : ListView(
-                  children: [
-                    for (final site in _sites)
-                      ListTile(
-                        key: ValueKey('browser-site-${site.id}'),
-                        leading: Icon(
-                          site.scheme == 'https'
-                              ? Icons.lock_outline
-                              : Icons.link,
-                          size: 20,
-                        ),
-                        title: Text(
-                          site.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        subtitle: Text(
-                          '${site.scheme}://${site.targetHost}:${site.targetPort}${site.path}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        onTap: () =>
-                            unawaited(_openSite(site, newTab: _newTabPending)),
-                        trailing: PopupMenuButton<String>(
-                          tooltip: '',
-                          onSelected: (value) {
-                            if (value == 'edit') {
-                              unawaited(_addOrEditSite(site));
-                            }
-                            if (value == 'delete') {
-                              unawaited(_deleteSite(site));
-                            }
-                          },
-                          itemBuilder: (_) => [
-                            PopupMenuItem(
-                              value: 'edit',
-                              child: Text(AppL10n.t.siteEditTitle),
-                            ),
-                            PopupMenuItem(
-                              value: 'delete',
-                              child: Text(AppL10n.t.delete),
-                            ),
-                          ],
-                        ),
-                      ),
-                  ],
-                ),
-        ),
+        Expanded(child: list),
       ],
     );
   }

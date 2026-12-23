@@ -1420,6 +1420,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get browserOmniboxHint => 'Type a site address';
 
   @override
+  String get browserAddressBar => 'Address bar';
+
+  @override
+  String get browserAddressClose => 'Close address bar';
+
+  @override
+  String get browserTabsTitle => 'Tabs';
+
+  @override
+  String get browserNoTabs => 'No open tabs';
+
+  @override
   String get siteDeleteTitle => 'Delete site?';
 
   @override

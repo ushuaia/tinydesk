@@ -1359,6 +1359,18 @@ class AppLocalizationsZh extends AppLocalizations {
   String get browserOmniboxHint => '输入站点地址';
 
   @override
+  String get browserAddressBar => '地址栏';
+
+  @override
+  String get browserAddressClose => '关闭地址栏';
+
+  @override
+  String get browserTabsTitle => '标签页';
+
+  @override
+  String get browserNoTabs => '没有打开的标签页';
+
+  @override
   String get siteDeleteTitle => '删除站点？';
 
   @override

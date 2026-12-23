@@ -2552,6 +2552,30 @@ abstract class AppLocalizations {
   /// **'Type a site address'**
   String get browserOmniboxHint;
 
+  /// No description provided for @browserAddressBar.
+  ///
+  /// In en, this message translates to:
+  /// **'Address bar'**
+  String get browserAddressBar;
+
+  /// No description provided for @browserAddressClose.
+  ///
+  /// In en, this message translates to:
+  /// **'Close address bar'**
+  String get browserAddressClose;
+
+  /// No description provided for @browserTabsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Tabs'**
+  String get browserTabsTitle;
+
+  /// No description provided for @browserNoTabs.
+  ///
+  /// In en, this message translates to:
+  /// **'No open tabs'**
+  String get browserNoTabs;
+
   /// No description provided for @siteDeleteTitle.
   ///
   /// In en, this message translates to:
