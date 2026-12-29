@@ -16,6 +16,7 @@ import 'async_cache.dart';
 import 'atomic_write.dart';
 import 'port_forward.dart';
 import 'remote_tree.dart';
+import 'sftp_directory.dart';
 import 'ssh_connector.dart';
 
 /// 0644, used when the server reports a file without permission bits.
@@ -214,26 +215,11 @@ class SshTunnelSession implements TunnelSession {
     final sftp = await _sftpClient;
     final resolved = path == '~' ? await homeDirectory() : path;
     final names = await sftp.listdir(resolved);
-    final files = names
-        .where((name) => name.filename != '.' && name.filename != '..')
-        .map((name) {
-          final modifyTime = name.attr.modifyTime;
-          return RemoteFile(
-            name: name.filename,
-            path: _joinPath(resolved, name.filename),
-            isDirectory: name.attr.isDirectory,
-            size: name.attr.size,
-            modifiedAt: modifyTime == null
-                ? null
-                : DateTime.fromMillisecondsSinceEpoch(modifyTime * 1000),
-          );
-        })
-        .toList();
-    files.sort((a, b) {
-      if (a.isDirectory != b.isDirectory) return a.isDirectory ? -1 : 1;
-      return a.name.toLowerCase().compareTo(b.name.toLowerCase());
-    });
-    return files;
+    return buildSftpDirectoryListing(
+      names: names,
+      pathOf: (name) => _joinPath(resolved, name),
+      stat: (path) => sftp.stat(path),
+    );
   }
 
   @override
@@ -315,8 +301,21 @@ class SshTunnelSession implements TunnelSession {
   @override
   Future<void> writeText(String path, String content) async {
     final sftp = await _sftpClient;
-    await writeRemoteAtomically(
+    // Saving through a symlink edits its target; the link itself must stay in
+    // place instead of being renamed aside by the atomic swap.
+    final writePath = await resolveSftpWriteTarget(
       path,
+      lstat: (candidate) async {
+        try {
+          return await sftp.stat(candidate, followLink: false);
+        } catch (_) {
+          return null;
+        }
+      },
+      readlink: sftp.readlink,
+    );
+    await writeRemoteAtomically(
+      writePath,
       utf8.encode(content),
       modeOf: (target) async {
         try {
@@ -364,6 +363,16 @@ class SshTunnelSession implements TunnelSession {
   @override
   Future<void> delete(String path) async {
     final sftp = await _sftpClient;
+    // Unlink a symlink itself; never recurse through it into its target.
+    try {
+      final attrs = await sftp.stat(path, followLink: false);
+      if (attrs.isSymbolicLink) {
+        await sftp.remove(path);
+        return;
+      }
+    } catch (_) {
+      // Fall through so removeRemoteTree reports the underlying failure.
+    }
     await removeRemoteTree(
       path,
       listChildren: (dir) async => [

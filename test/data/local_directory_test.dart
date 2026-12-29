@@ -14,22 +14,23 @@ void main() {
     if (await root.exists()) await root.delete(recursive: true);
   });
 
-  test('lists entries including dotfiles, directories first then by name',
-      () async {
-    await File('${root.path}/b.txt').writeAsString('hello');
-    await File('${root.path}/.hidden').writeAsString('secret');
-    await Directory('${root.path}/Zeta').create();
-    await Directory('${root.path}/alpha').create();
+  test(
+    'lists entries including dotfiles, directories first then by name',
+    () async {
+      await File('${root.path}/b.txt').writeAsString('hello');
+      await File('${root.path}/.hidden').writeAsString('secret');
+      await Directory('${root.path}/Zeta').create();
+      await Directory('${root.path}/alpha').create();
 
-    final files = await listLocalDirectory(root.path);
+      final files = await listLocalDirectory(root.path);
 
-    // Dotfiles are no longer filtered here; the explorer tree owns the
-    // show/hide switch.
-    expect(files.map((f) => f.name),
-        ['alpha', 'Zeta', '.hidden', 'b.txt']);
-    expect(files.where((f) => f.isDirectory).length, 2);
-    expect(files.last.size, 5);
-  });
+      // Dotfiles are no longer filtered here; the explorer tree owns the
+      // show/hide switch.
+      expect(files.map((f) => f.name), ['alpha', 'Zeta', '.hidden', 'b.txt']);
+      expect(files.where((f) => f.isDirectory).length, 2);
+      expect(files.last.size, 5);
+    },
+  );
 
   test('treats symlinks to directories as directories', () async {
     final target = await Directory('${root.path}/real').create();
@@ -39,6 +40,17 @@ void main() {
     final link = files.firstWhere((f) => f.name == 'link');
 
     expect(link.isDirectory, isTrue);
+  });
+
+  test('lists symlinks to files with the target size', () async {
+    final target = await File('${root.path}/real.txt').writeAsString('hello');
+    await Link('${root.path}/link.txt').create(target.path);
+
+    final files = await listLocalDirectory(root.path);
+    final link = files.firstWhere((f) => f.name == 'link.txt');
+
+    expect(link.isDirectory, isFalse);
+    expect(link.size, 5);
   });
 
   test('skips broken symlinks instead of failing the whole listing', () async {
