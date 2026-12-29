@@ -13,29 +13,32 @@ Future<List<RemoteFile>> buildSftpDirectoryListing({
   required List<SftpName> names,
   required String Function(String name) pathOf,
   required Future<SftpFileAttrs> Function(String path) stat,
+  Duration statTimeout = const Duration(seconds: 2),
 }) async {
-  final files = <RemoteFile>[];
-  for (final entry in names) {
-    final name = entry.filename;
-    if (name == '.' || name == '..') continue;
-    final path = pathOf(name);
-    var attrs = entry.attr;
-    if (attrs.isSymbolicLink) {
-      try {
-        final target = await stat(path);
-        attrs = SftpFileAttrs(
-          size: target.size ?? attrs.size,
-          mode: target.mode ?? attrs.mode,
-          modifyTime: target.modifyTime ?? attrs.modifyTime,
-        );
-      } catch (_) {
-        // Broken (or unreachable) symlink: hide just this entry.
-        continue;
+  // Resolve symlinks concurrently so one slow link cannot stall the whole
+  // listing; each stat also has a deadline because a link into an unreachable
+  // mount (e.g. a dead CIFS/NAS share) never answers.
+  final resolved = await Future.wait(
+    names.map((entry) async {
+      final name = entry.filename;
+      if (name == '.' || name == '..') return null;
+      final path = pathOf(name);
+      var attrs = entry.attr;
+      if (attrs.isSymbolicLink) {
+        try {
+          final target = await stat(path).timeout(statTimeout);
+          attrs = SftpFileAttrs(
+            size: target.size ?? attrs.size,
+            mode: target.mode ?? attrs.mode,
+            modifyTime: target.modifyTime ?? attrs.modifyTime,
+          );
+        } catch (_) {
+          // Broken or hung symlink: hide just this entry.
+          return null;
+        }
       }
-    }
-    final modifyTime = attrs.modifyTime;
-    files.add(
-      RemoteFile(
+      final modifyTime = attrs.modifyTime;
+      return RemoteFile(
         name: name,
         path: path,
         isDirectory: attrs.isDirectory,
@@ -43,9 +46,10 @@ Future<List<RemoteFile>> buildSftpDirectoryListing({
         modifiedAt: modifyTime == null
             ? null
             : DateTime.fromMillisecondsSinceEpoch(modifyTime * 1000),
-      ),
-    );
-  }
+      );
+    }),
+  );
+  final files = resolved.whereType<RemoteFile>().toList();
   files.sort((a, b) {
     if (a.isDirectory != b.isDirectory) return a.isDirectory ? -1 : 1;
     return a.name.toLowerCase().compareTo(b.name.toLowerCase());

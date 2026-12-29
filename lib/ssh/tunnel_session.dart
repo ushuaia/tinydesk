@@ -307,9 +307,12 @@ class SshTunnelSession implements TunnelSession {
       path,
       lstat: (candidate) async {
         try {
-          return await sftp.stat(candidate, followLink: false);
-        } catch (_) {
-          return null;
+          return await sftp
+              .stat(candidate, followLink: false)
+              .timeout(const Duration(seconds: 2));
+        } on SftpStatusError catch (error) {
+          if (error.code == SftpStatusCode.noSuchFile) return null;
+          rethrow;
         }
       },
       readlink: sftp.readlink,

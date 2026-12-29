@@ -70,6 +70,24 @@ void main() {
       expect(link.modifiedAt, DateTime.fromMillisecondsSinceEpoch(300000));
     });
 
+    test('skips symlinks whose target stat does not finish in time', () async {
+      final files = await buildSftpDirectoryListing(
+        names: [
+          _entry('slow', _linkMode, size: 7),
+          _entry('ok.txt', _fileMode, size: 2),
+        ],
+        pathOf: (name) => '/work/$name',
+        stat: (path) async {
+          await Future<void>.delayed(const Duration(milliseconds: 200));
+          return _attrs(_dirMode, size: 4096, modifyTime: 500);
+        },
+        statTimeout: const Duration(milliseconds: 30),
+      );
+
+      expect(files.map((f) => f.name), ['ok.txt']);
+      expect(files.single.isDirectory, isFalse);
+    });
+
     test('resolves a symlink to a file with the target metadata', () async {
       final files = await buildSftpDirectoryListing(
         names: [_entry('link.txt', _linkMode, size: 9, modifyTime: 50)],
