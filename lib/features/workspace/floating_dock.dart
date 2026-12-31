@@ -7,7 +7,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/app_language.dart';
 import '../../session/app_session_manager.dart';
-import '../../session/terminal_controller.dart';
 import 'floating_ball.dart';
 
 /// Vertical gap between docked window icons.
@@ -190,7 +189,7 @@ class _FloatingWindowDockState extends State<FloatingWindowDock> {
         _DockItem(
           id: floatingDockChat,
           label: AppL10n.t.chatSession,
-          icon: Icons.auto_awesome,
+          icon: Icons.smart_toy,
           onTap: manager.showWorkspace,
         ),
       );
@@ -223,7 +222,6 @@ class _FloatingWindowDockState extends State<FloatingWindowDock> {
           id: floatingDockTerminal,
           label: AppL10n.t.terminal,
           icon: Icons.terminal,
-          statusColor: _terminalStatusColor(terminal.status),
           onTap: () => unawaited(manager.showTerminal()),
           onLongPress: () => unawaited(terminal.close()),
         ),
@@ -405,7 +403,6 @@ class _DockItem {
     required this.icon,
     required this.onTap,
     this.onLongPress,
-    this.statusColor,
   });
 
   final String id;
@@ -413,7 +410,6 @@ class _DockItem {
   final IconData icon;
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
-  final Color? statusColor;
 }
 
 class _DockIcon extends StatelessWidget {
@@ -434,38 +430,9 @@ class _DockIcon extends StatelessWidget {
         child: SizedBox(
           width: floatingBallSize,
           height: floatingBallSize,
-          child: Stack(
-            children: [
-              Center(child: Icon(item.icon, color: Colors.white, size: 26)),
-              if (item.statusColor != null)
-                Positioned(
-                  right: 10,
-                  top: 10,
-                  child: Container(
-                    width: 9,
-                    height: 9,
-                    decoration: BoxDecoration(
-                      color: item.statusColor,
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: const Color(0xFF1B1B1B),
-                        width: 1.5,
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
+          child: Icon(item.icon, color: Colors.white, size: 26),
         ),
       ),
     );
   }
-}
-
-Color _terminalStatusColor(TerminalStatus status) {
-  return switch (status) {
-    TerminalStatus.open => const Color(0xFF4CD964),
-    TerminalStatus.opening => const Color(0xFFFFB020),
-    _ => const Color(0xFFFF453A),
-  };
 }

@@ -158,7 +158,7 @@ void main() {
     expect(
       find.descendant(
         of: _icon('chat'),
-        matching: find.byIcon(Icons.auto_awesome),
+        matching: find.byIcon(Icons.smart_toy),
       ),
       findsOneWidget,
     );
