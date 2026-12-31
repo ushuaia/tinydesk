@@ -1,15 +1,12 @@
 import 'dart:async';
-import '../../core/app_language.dart';
-import '../../core/ball_snap.dart';
 
 import 'package:flutter/material.dart';
 
-
+import '../../core/app_language.dart';
 import '../../session/app_session_manager.dart';
 import '../../session/host_session.dart';
 import '../../ssh/tunnel_session.dart';
 import '../../session/file_browser_controller.dart';
-import '../workspace/floating_ball.dart';
 import 'floating_file_browser_shell.dart';
 import 'remote_file_browser_page.dart';
 
@@ -30,7 +27,6 @@ class FloatingFileBrowserHost extends StatefulWidget {
 
 class _FloatingFileBrowserHostState extends State<FloatingFileBrowserHost>
     with WidgetsBindingObserver {
-  Offset? _ballOffset;
   final Map<String, GlobalKey> _pageKeys = {};
   // Keep the last live tunnel per host so a blip does not unmount the page
   // (which would silently drop unsaved edits).
@@ -40,7 +36,6 @@ class _FloatingFileBrowserHostState extends State<FloatingFileBrowserHost>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    unawaited(_loadBallOffset());
   }
 
   @override
@@ -57,52 +52,11 @@ class _FloatingFileBrowserHostState extends State<FloatingFileBrowserHost>
     return true;
   }
 
-  Future<void> _loadBallOffset() async {
-    final offset = await loadFloatingBallOffset('filebrowser');
-    if (!mounted || offset == null) return;
-    setState(() => _ballOffset = offset);
-  }
-
-  void _snapAndSaveBall(Size screen, EdgeInsets safe) {
-    final current = _ballOffset ?? _defaultOffset(screen, safe);
-    setState(() {
-      _ballOffset = snapBallToEdge(
-        current,
-        screen,
-        safe,
-        floatingBallSize,
-        edge: floatingBallEdge,
-      );
-    });
-    unawaited(_saveBallOffset());
-  }
-
-  Future<void> _saveBallOffset() async {
-    final offset = _ballOffset;
-    if (offset != null) await saveFloatingBallOffset('filebrowser', offset);
-  }
-
-  Offset _defaultOffset(Size screen, EdgeInsets safe) =>
-      defaultFloatingBallOffset(screen, screen.height - safe.bottom, 0.42);
-
-  void _dragBall(Offset delta, Size screen, EdgeInsets safe) {
-    final current = _ballOffset ?? _defaultOffset(screen, safe);
-    setState(() {
-      _ballOffset = clampFloatingBall(
-        current + delta,
-        screen,
-        safe.top,
-        screen.height - safe.bottom,
-      );
-    });
-  }
-
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: widget.manager,
       builder: (context, _) {
-        final media = MediaQuery.of(context);
         final opened = [
           for (final session in widget.manager.sessions)
             if (session.fileBrowser.visible) session,
@@ -114,12 +68,6 @@ class _FloatingFileBrowserHostState extends State<FloatingFileBrowserHost>
         return FloatingFileBrowserShell(
           visible: true,
           expanded: controller.expanded,
-          ballOffset:
-              _ballOffset ?? _defaultOffset(media.size, media.padding),
-          onBallTap: widget.manager.showFileBrowser,
-          onBallDragUpdate: (delta) =>
-              _dragBall(delta, media.size, media.padding),
-          onBallDragEnd: () => _snapAndSaveBall(media.size, media.padding),
           child: _buildWindows(opened),
         );
       },
@@ -128,10 +76,9 @@ class _FloatingFileBrowserHostState extends State<FloatingFileBrowserHost>
 
   Widget _buildWindows(List<HostSession> opened) {
     if (opened.isEmpty) return const SizedBox.shrink();
-    final current = activeWindowIndex(
-      [for (final session in opened) session.host.id],
-      widget.manager.activeSession?.host.id,
-    );
+    final current = activeWindowIndex([
+      for (final session in opened) session.host.id,
+    ], widget.manager.activeSession?.host.id);
     return IndexedStack(
       index: current,
       children: [

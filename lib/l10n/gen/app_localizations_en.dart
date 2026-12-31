@@ -522,6 +522,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get minimize => 'Minimize';
 
   @override
+  String get chatSession => 'Chat';
+
+  @override
   String get closeTerminal => 'Close terminal';
 
   @override

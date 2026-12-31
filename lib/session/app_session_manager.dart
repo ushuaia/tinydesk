@@ -120,6 +120,17 @@ class AppSessionManager extends ChangeNotifier with WidgetsBindingObserver {
 
   BrowserController? browserOf(String hostId) => _sessions[hostId]?.browser;
 
+  /// Minimizes every expanded overlay so the main workspace (chat) shows.
+  void showWorkspace() {
+    final session = activeSession;
+    if (session == null) return;
+    session.terminal.minimize();
+    session.browser.minimize();
+    session.fileBrowser.minimize();
+    session.todo.minimize();
+    _notify();
+  }
+
   /// Shows the floating file browser for the active host and collapses the
   /// terminal window: both are full-screen overlays, so only one stays open.
   void showFileBrowser() {

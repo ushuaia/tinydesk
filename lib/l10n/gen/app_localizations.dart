@@ -1010,6 +1010,12 @@ abstract class AppLocalizations {
   /// **'Minimize'**
   String get minimize;
 
+  /// No description provided for @chatSession.
+  ///
+  /// In en, this message translates to:
+  /// **'Chat'**
+  String get chatSession;
+
   /// No description provided for @closeTerminal.
   ///
   /// In en, this message translates to:

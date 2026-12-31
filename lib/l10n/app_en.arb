@@ -271,6 +271,7 @@
   "connected": "Connected",
   "reconnecting": "Reconnecting…",
   "minimize": "Minimize",
+  "chatSession": "Chat",
   "closeTerminal": "Close terminal",
   "reconnect": "Reconnect",
   "terminalTitle": "{name} · Terminal",

@@ -1,15 +1,10 @@
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import '../../core/app_language.dart';
-import '../../core/ball_snap.dart';
 import '../../data/site_store.dart';
 import '../../session/app_session_manager.dart';
-import '../../session/browser_controller.dart';
 import '../../session/host_session.dart';
-import '../workspace/floating_ball.dart';
 import '../workspace/floating_window_navigator.dart';
 import 'site_browser_page.dart';
 
@@ -29,14 +24,12 @@ class FloatingBrowserHost extends StatefulWidget {
 
 class _FloatingBrowserHostState extends State<FloatingBrowserHost>
     with WidgetsBindingObserver {
-  Offset? _ballOffset;
   final Map<String, GlobalKey> _pageKeys = {};
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    unawaited(_loadBallOffset());
   }
 
   @override
@@ -50,46 +43,6 @@ class _FloatingBrowserHostState extends State<FloatingBrowserHost>
     final controller = widget.manager.browser;
     if (controller == null) return false;
     return controller.handleBack();
-  }
-
-  Future<void> _loadBallOffset() async {
-    final offset = await loadFloatingBallOffset('browser');
-    if (!mounted || offset == null) return;
-    setState(() => _ballOffset = offset);
-  }
-
-  void _snapAndSaveBall(Size screen, EdgeInsets safe) {
-    final current = _ballOffset ?? _defaultOffset(screen, safe);
-    setState(() {
-      _ballOffset = snapBallToEdge(
-        current,
-        screen,
-        safe,
-        floatingBallSize,
-        edge: floatingBallEdge,
-      );
-    });
-    unawaited(_saveBallOffset());
-  }
-
-  Future<void> _saveBallOffset() async {
-    final offset = _ballOffset;
-    if (offset != null) await saveFloatingBallOffset('browser', offset);
-  }
-
-  Offset _defaultOffset(Size screen, EdgeInsets safe) =>
-      defaultFloatingBallOffset(screen, screen.height - safe.bottom, 0.58);
-
-  void _dragBall(Offset delta, Size screen, EdgeInsets safe) {
-    final current = _ballOffset ?? _defaultOffset(screen, safe);
-    setState(() {
-      _ballOffset = clampFloatingBall(
-        current + delta,
-        screen,
-        safe.top,
-        screen.height - safe.bottom,
-      );
-    });
   }
 
   @override
@@ -106,13 +59,9 @@ class _FloatingBrowserHostState extends State<FloatingBrowserHost>
           for (final session in widget.manager.sessions)
             if (session.browser.visible) session,
         ];
+        if (opened.isEmpty) return const SizedBox.shrink();
         // The window stays mounted while minimized (invisible), so an open
         // site and its forward survive the Cmd+~ round trip.
-        if (opened.isEmpty) {
-          return Stack(
-            children: [_buildBall(controller, media.size, media.padding)],
-          );
-        }
         return Stack(
           children: [
             Positioned.fromRect(
@@ -131,8 +80,6 @@ class _FloatingBrowserHostState extends State<FloatingBrowserHost>
                 child: _buildWindows(opened),
               ),
             ),
-            if (!controller.expanded)
-              _buildBall(controller, media.size, media.padding),
           ],
         );
       },
@@ -161,55 +108,6 @@ class _FloatingBrowserHostState extends State<FloatingBrowserHost>
         onReconnect: () => widget.manager.retry(session.host.id),
         isLocal: session.host.isLocal,
         browserController: session.browser,
-      ),
-    );
-  }
-
-  Widget _buildBall(
-    BrowserController controller,
-    Size screen,
-    EdgeInsets safe,
-  ) {
-    final offset = clampFloatingBall(
-      _ballOffset ?? _defaultOffset(screen, safe),
-      screen,
-      safe.top,
-      screen.height - safe.bottom,
-    );
-    return Positioned(
-      left: offset.dx,
-      top: offset.dy,
-      child: GestureDetector(
-        onTap: widget.manager.showBrowser,
-        onLongPress: controller.close,
-        onPanUpdate: (details) => _dragBall(details.delta, screen, safe),
-        onPanEnd: (_) => _snapAndSaveBall(screen, safe),
-        child: const _BrowserBall(),
-      ),
-    );
-  }
-}
-
-class _BrowserBall extends StatelessWidget {
-  const _BrowserBall();
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      label: AppL10n.t.browserTitle,
-      button: true,
-      child: Material(
-        elevation: 10,
-        color: const Color(0xFF1B1B1B),
-        shape: const CircleBorder(),
-        clipBehavior: Clip.antiAlias,
-        child: const SizedBox(
-          width: floatingBallSize,
-          height: floatingBallSize,
-          child: Center(
-            child: Icon(Icons.public, color: Colors.white, size: 26),
-          ),
-        ),
       ),
     );
   }

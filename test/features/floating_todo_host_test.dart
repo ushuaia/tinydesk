@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tinydesk/features/todo/floating_todo_host.dart';
+import 'package:tinydesk/features/workspace/floating_dock.dart';
 import 'package:tinydesk/session/app_session_manager.dart';
 import 'package:tinydesk/session/host_session.dart';
 import 'package:tinydesk/session/todo_controller.dart';
@@ -38,8 +39,17 @@ void main() {
   });
 
   Widget host(_FakeManager manager) => MaterialApp(
-    home: Stack(children: [FloatingTodoHost(manager: manager)]),
+    home: Scaffold(
+      body: Stack(
+        children: [
+          FloatingTodoHost(manager: manager),
+          FloatingWindowDock(manager: manager),
+        ],
+      ),
+    ),
   );
+
+  Finder icon() => find.byKey(const ValueKey('floating-dock-todo'));
 
   testWidgets('stays invisible until the controller shows it', (tester) async {
     final controller = TodoController();
@@ -48,12 +58,32 @@ void main() {
     addTearDown(controller.dispose);
 
     await tester.pumpWidget(host(manager));
-    expect(find.byIcon(Icons.checklist), findsNothing);
+    expect(icon(), findsNothing);
   });
 
-  testWidgets('minimized shows a ball and tapping it restores the window', (
-    tester,
-  ) async {
+  testWidgets(
+    'minimized shows a dock icon and tapping it restores the window',
+    (tester) async {
+      final controller = TodoController()
+        ..show()
+        ..minimize();
+      final manager = _FakeManager(controller);
+      addTearDown(manager.dispose);
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(host(manager));
+      await tester.pumpAndSettle();
+      expect(icon(), findsOneWidget);
+
+      await tester.tap(icon());
+      await tester.pump();
+
+      expect(manager.shows, 1);
+      expect(controller.expanded, isTrue);
+    },
+  );
+
+  testWidgets('long-pressing the icon closes the window', (tester) async {
     final controller = TodoController()
       ..show()
       ..minimize();
@@ -62,43 +92,10 @@ void main() {
     addTearDown(controller.dispose);
 
     await tester.pumpWidget(host(manager));
-    expect(find.byIcon(Icons.checklist), findsOneWidget);
-
-    await tester.tap(find.byIcon(Icons.checklist));
-    await tester.pump();
-
-    expect(manager.shows, 1);
-    expect(controller.expanded, isTrue);
-  });
-
-  testWidgets('long-pressing the ball closes the window', (tester) async {
-    final controller = TodoController()
-      ..show()
-      ..minimize();
-    final manager = _FakeManager(controller);
-    addTearDown(manager.dispose);
-    addTearDown(controller.dispose);
-
-    await tester.pumpWidget(host(manager));
-    await tester.longPress(find.byIcon(Icons.checklist));
+    await tester.pumpAndSettle();
+    await tester.longPress(icon());
     await tester.pump();
 
     expect(controller.visible, isFalse);
-  });
-
-  testWidgets('an unsaved ball rests at the default corner', (tester) async {
-    final controller = TodoController()
-      ..show()
-      ..minimize();
-    final manager = _FakeManager(controller);
-    addTearDown(manager.dispose);
-    addTearDown(controller.dispose);
-
-    await tester.pumpWidget(host(manager));
-    await tester.pump();
-
-    final center = tester.getCenter(find.byIcon(Icons.checklist));
-    expect(center.dx, closeTo(800 - 12 - 28, 0.01));
-    expect(center.dy, closeTo(600 * 0.72 + 28, 0.01));
   });
 }

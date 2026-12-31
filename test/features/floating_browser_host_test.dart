@@ -72,12 +72,10 @@ void main() {
     expect(page.connection, same(session.connection));
     expect(page.onReconnect, isNotNull);
 
-    // Minimize to the ball: the page subtree must stay mounted (offstage) so
-    // the open site and its forward survive the round trip.
+    // Minimize: the page subtree stays mounted (offstage) so the open site
+    // and its forward survive the round trip. The shared dock owns the icon.
     controller.minimize();
     await tester.pump();
-    // One 🌐 on the ball + one in the (offstage) page header.
-    expect(find.byIcon(Icons.public, skipOffstage: false), findsNWidgets(2));
     expect(find.byType(SiteBrowserPage, skipOffstage: false), findsOneWidget);
   });
 
@@ -145,42 +143,5 @@ void main() {
     expect(handled, isTrue);
     expect(controller.expanded, isTrue);
     expect(find.byKey(const ValueKey('browser-address-close')), findsNothing);
-  });
-
-  testWidgets('an unsaved ball rests at the default corner', (tester) async {
-    const host = Host(
-      id: 'h1',
-      name: 'dev',
-      host: '10.0.0.2',
-      port: 22,
-      username: 'u',
-      remotePort: 49374,
-      localPort: 49375,
-      autoStartServer: false,
-    );
-    final session = HostSession(
-      host: host,
-      connection: ConnectionController(),
-      privateKey: '',
-    );
-    final controller = session.browser
-      ..show()
-      ..minimize();
-    final manager = _SessionManager(controller, session);
-    addTearDown(manager.dispose);
-    addTearDown(session.connection.dispose);
-
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Stack(children: [FloatingBrowserHost(manager: manager)]),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    // The hidden window keeps its header mounted (maintainSize), so the last
-    // icon is the ball.
-    final center = tester.getCenter(find.byIcon(Icons.public).last);
-    expect(center.dx, closeTo(800 - 12 - 28, 0.01));
-    expect(center.dy, closeTo(600 * 0.58 + 28, 0.01));
   });
 }

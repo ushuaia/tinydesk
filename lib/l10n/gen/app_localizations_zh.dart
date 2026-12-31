@@ -501,6 +501,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get minimize => '最小化';
 
   @override
+  String get chatSession => '会话';
+
+  @override
   String get closeTerminal => '关闭终端';
 
   @override

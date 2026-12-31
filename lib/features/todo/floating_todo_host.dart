@@ -1,22 +1,17 @@
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import '../../core/app_language.dart';
-import '../../core/ball_snap.dart';
 import '../../data/todo_store.dart';
 import '../../session/app_session_manager.dart';
 import '../../session/host_session.dart';
-import '../../session/todo_controller.dart';
-import '../workspace/floating_ball.dart';
 import '../workspace/floating_window_navigator.dart';
 import 'todo_page.dart';
 
 /// Root-level host for the floating To-dos window.
 ///
 /// Mirrors the file browser: every session that has the window open keeps a
-/// live [TodoPage] in an [IndexedStack], so minimizing to the ball or
+/// live [TodoPage] in an [IndexedStack], so minimizing to the dock or
 /// switching hosts never stops a sync or discards the scroll position.
 class FloatingTodoHost extends StatefulWidget {
   const FloatingTodoHost({super.key, required this.manager});
@@ -29,14 +24,12 @@ class FloatingTodoHost extends StatefulWidget {
 
 class _FloatingTodoHostState extends State<FloatingTodoHost>
     with WidgetsBindingObserver {
-  Offset? _ballOffset;
   final Map<String, GlobalKey> _pageKeys = {};
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    unawaited(_loadBallOffset());
   }
 
   @override
@@ -53,46 +46,6 @@ class _FloatingTodoHostState extends State<FloatingTodoHost>
     return true;
   }
 
-  Future<void> _loadBallOffset() async {
-    final offset = await loadFloatingBallOffset('todo');
-    if (!mounted || offset == null) return;
-    setState(() => _ballOffset = offset);
-  }
-
-  void _snapAndSaveBall(Size screen, EdgeInsets safe) {
-    final current = _ballOffset ?? _defaultOffset(screen, safe);
-    setState(() {
-      _ballOffset = snapBallToEdge(
-        current,
-        screen,
-        safe,
-        floatingBallSize,
-        edge: floatingBallEdge,
-      );
-    });
-    unawaited(_saveBallOffset());
-  }
-
-  Future<void> _saveBallOffset() async {
-    final offset = _ballOffset;
-    if (offset != null) await saveFloatingBallOffset('todo', offset);
-  }
-
-  Offset _defaultOffset(Size screen, EdgeInsets safe) =>
-      defaultFloatingBallOffset(screen, screen.height - safe.bottom, 0.72);
-
-  void _dragBall(Offset delta, Size screen, EdgeInsets safe) {
-    final current = _ballOffset ?? _defaultOffset(screen, safe);
-    setState(() {
-      _ballOffset = clampFloatingBall(
-        current + delta,
-        screen,
-        safe.top,
-        screen.height - safe.bottom,
-      );
-    });
-  }
-
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -107,16 +60,9 @@ class _FloatingTodoHostState extends State<FloatingTodoHost>
           for (final session in widget.manager.sessions)
             if (session.todo.visible) session,
         ];
+        if (opened.isEmpty) return const SizedBox.shrink();
         // The window stays mounted while minimized (invisible), so the open
         // lists survive the Cmd+~ round trip.
-        if (opened.isEmpty) {
-          return Stack(
-            children: [
-              if (!controller.expanded)
-                _buildBall(controller, media.size, media.padding),
-            ],
-          );
-        }
         return Stack(
           children: [
             Positioned.fromRect(
@@ -135,8 +81,6 @@ class _FloatingTodoHostState extends State<FloatingTodoHost>
                 child: _buildWindows(opened),
               ),
             ),
-            if (!controller.expanded)
-              _buildBall(controller, media.size, media.padding),
           ],
         );
       },
@@ -163,51 +107,6 @@ class _FloatingTodoHostState extends State<FloatingTodoHost>
         tunnel: () => session.connection.session,
         localOnly: session.host.isLocal,
         floating: true,
-      ),
-    );
-  }
-
-  Widget _buildBall(TodoController controller, Size screen, EdgeInsets safe) {
-    final offset = clampFloatingBall(
-      _ballOffset ?? _defaultOffset(screen, safe),
-      screen,
-      safe.top,
-      screen.height - safe.bottom,
-    );
-    return Positioned(
-      left: offset.dx,
-      top: offset.dy,
-      child: GestureDetector(
-        onTap: widget.manager.showTodo,
-        onLongPress: controller.close,
-        onPanUpdate: (details) => _dragBall(details.delta, screen, safe),
-        onPanEnd: (_) => _snapAndSaveBall(screen, safe),
-        child: const _TodoBall(),
-      ),
-    );
-  }
-}
-
-class _TodoBall extends StatelessWidget {
-  const _TodoBall();
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      label: AppL10n.t.todoTitle,
-      button: true,
-      child: Material(
-        elevation: 10,
-        color: const Color(0xFF1B1B1B),
-        shape: const CircleBorder(),
-        clipBehavior: Clip.antiAlias,
-        child: const SizedBox(
-          width: floatingBallSize,
-          height: floatingBallSize,
-          child: Center(
-            child: Icon(Icons.checklist, color: Colors.white, size: 26),
-          ),
-        ),
       ),
     );
   }

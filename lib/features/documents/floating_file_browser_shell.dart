@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
-import '../../core/app_language.dart';
-import '../workspace/floating_ball.dart';
 
-/// Ball + full-bleed window for the floating file browser.
+/// Full-bleed window for the floating file browser.
 ///
 /// The window subtree stays mounted while minimized ([Visibility] with
 /// `maintainSize`), so open documents and unsaved edits survive. It also
@@ -13,21 +11,11 @@ class FloatingFileBrowserShell extends StatelessWidget {
     super.key,
     required this.visible,
     required this.expanded,
-    required this.ballOffset,
-    required this.onBallTap,
-    required this.onBallDragUpdate,
-    required this.onBallDragEnd,
     required this.child,
-    this.onBallLongPress,
   });
 
   final bool visible;
   final bool expanded;
-  final Offset? ballOffset;
-  final VoidCallback onBallTap;
-  final VoidCallback? onBallLongPress;
-  final ValueChanged<Offset> onBallDragUpdate;
-  final VoidCallback onBallDragEnd;
   final Widget child;
 
   @override
@@ -35,15 +23,6 @@ class FloatingFileBrowserShell extends StatelessWidget {
     if (!visible) return const SizedBox.shrink();
     final media = MediaQuery.of(context);
     final bottomLimit = media.size.height - media.padding.bottom;
-    // A saved offset comes from whatever window size it was dragged in; clamp
-    // it so the ball always stays reachable after the window is resized.
-    final offset = clampFloatingBall(
-      ballOffset ?? defaultFloatingBallOffset(media.size, bottomLimit, 0.42),
-      media.size,
-      media.padding.top,
-      bottomLimit,
-    );
-
     return Stack(
       children: [
         Positioned.fromRect(
@@ -61,18 +40,6 @@ class FloatingFileBrowserShell extends StatelessWidget {
             child: Material(child: _WindowNavigator(child: child)),
           ),
         ),
-        if (!expanded)
-          Positioned(
-            left: offset.dx,
-            top: offset.dy,
-            child: GestureDetector(
-              onTap: onBallTap,
-              onLongPress: onBallLongPress,
-              onPanUpdate: (details) => onBallDragUpdate(details.delta),
-              onPanEnd: (_) => onBallDragEnd(),
-              child: const _FileBall(),
-            ),
-          ),
       ],
     );
   }
@@ -99,31 +66,6 @@ class _WindowNavigator extends StatelessWidget {
           ),
         ],
         onDidRemovePage: (_) {},
-      ),
-    );
-  }
-}
-
-class _FileBall extends StatelessWidget {
-  const _FileBall();
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      label: AppL10n.t.filesTitle,
-      button: true,
-      child: Material(
-        elevation: 10,
-        color: const Color(0xFF1B1B1B),
-        shape: const CircleBorder(),
-        clipBehavior: Clip.antiAlias,
-        child: const SizedBox(
-          width: floatingBallSize,
-          height: floatingBallSize,
-          child: Center(
-            child: Icon(Icons.folder_open, color: Colors.white, size: 26),
-          ),
-        ),
       ),
     );
   }

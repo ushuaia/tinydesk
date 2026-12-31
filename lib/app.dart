@@ -15,17 +15,13 @@ import 'features/documents/floating_file_browser_host.dart';
 import 'features/browser/floating_browser_host.dart';
 import 'features/terminal/floating_terminal_host.dart';
 import 'features/todo/floating_todo_host.dart';
+import 'features/workspace/floating_dock.dart';
 import 'features/workspace/workspace_screen.dart';
 import 'l10n/gen/app_localizations.dart';
 import 'platform/window_close.dart';
 
 class OpenCodeApp extends StatefulWidget {
-  const OpenCodeApp({
-    super.key,
-    this.repository,
-    this.keyStore,
-    this.session,
-  });
+  const OpenCodeApp({super.key, this.repository, this.keyStore, this.session});
 
   final HostRepository? repository;
   final PrivateKeyStore? keyStore;
@@ -36,8 +32,7 @@ class OpenCodeApp extends StatefulWidget {
 }
 
 class _OpenCodeAppState extends State<OpenCodeApp> {
-  late final AppSessionManager _session =
-      widget.session ?? AppSessionManager();
+  late final AppSessionManager _session = widget.session ?? AppSessionManager();
   late final bool _ownsSession = widget.session == null;
   late final HostRepository _repository =
       widget.repository ?? HostRepository(SharedPreferencesHostStore());
@@ -52,9 +47,7 @@ class _OpenCodeAppState extends State<OpenCodeApp> {
     // Move any plaintext keys left by older builds into secure storage.
     unawaited(_keyStore.migrateAll());
     // Restore the sessions that were open when the app last exited.
-    unawaited(
-      _session.restore(repository: _repository, keyStore: _keyStore),
-    );
+    unawaited(_session.restore(repository: _repository, keyStore: _keyStore));
     if (defaultTargetPlatform == TargetPlatform.macOS) {
       WindowCloseHandler.register(
         _handleWindowClose,
@@ -69,7 +62,12 @@ class _OpenCodeAppState extends State<OpenCodeApp> {
   /// True when no floating overlay is on screen (the "home page" state).
   bool _onHomePage() {
     final session = _session.activeSession;
-    return frontWindowOf(session?.terminal, session?.fileBrowser, session?.todo, session?.browser) ==
+    return frontWindowOf(
+          session?.terminal,
+          session?.fileBrowser,
+          session?.todo,
+          session?.browser,
+        ) ==
         FrontWindow.none;
   }
 
@@ -99,7 +97,12 @@ class _OpenCodeAppState extends State<OpenCodeApp> {
   /// something to minimize again.
   Future<bool> _minimizeOverlay() async {
     final session = _session.activeSession;
-    switch (frontWindowOf(session?.terminal, session?.fileBrowser, session?.todo, session?.browser)) {
+    switch (frontWindowOf(
+      session?.terminal,
+      session?.fileBrowser,
+      session?.todo,
+      session?.browser,
+    )) {
       case FrontWindow.terminal:
         session!.terminal.minimize();
         return true;
@@ -122,7 +125,12 @@ class _OpenCodeAppState extends State<OpenCodeApp> {
   /// Balls are ignored — a minimized overlay is already out of the way.
   Future<void> _handleWindowClose() async {
     final session = _session.activeSession;
-    switch (frontWindowOf(session?.terminal, session?.fileBrowser, session?.todo, session?.browser)) {
+    switch (frontWindowOf(
+      session?.terminal,
+      session?.fileBrowser,
+      session?.todo,
+      session?.browser,
+    )) {
       case FrontWindow.terminal:
         await session!.terminal.close();
         return;
@@ -210,11 +218,12 @@ class _OpenCodeAppState extends State<OpenCodeApp> {
             // draw their own headers with a leading inset instead. The clear
             // zone is painted in the AppBar colour so it blends with the
             // page top instead of showing a colour seam.
-            final topInset =
-                defaultTargetPlatform == TargetPlatform.macOS ? 28.0 : 0.0;
+            final topInset = defaultTargetPlatform == TargetPlatform.macOS
+                ? 28.0
+                : 0.0;
             final theme = Theme.of(context);
-            final appBarColor = theme.appBarTheme.backgroundColor ??
-                theme.colorScheme.surface;
+            final appBarColor =
+                theme.appBarTheme.backgroundColor ?? theme.colorScheme.surface;
             return Stack(
               children: [
                 if (child != null)
@@ -230,15 +239,10 @@ class _OpenCodeAppState extends State<OpenCodeApp> {
                 Positioned.fill(
                   child: FloatingFileBrowserHost(manager: _session),
                 ),
-                Positioned.fill(
-                  child: FloatingTodoHost(manager: _session),
-                ),
-                Positioned.fill(
-                  child: FloatingBrowserHost(manager: _session),
-                ),
-                Positioned.fill(
-                  child: FloatingTerminalHost(manager: _session),
-                ),
+                Positioned.fill(child: FloatingTodoHost(manager: _session)),
+                Positioned.fill(child: FloatingBrowserHost(manager: _session)),
+                Positioned.fill(child: FloatingTerminalHost(manager: _session)),
+                Positioned.fill(child: FloatingWindowDock(manager: _session)),
               ],
             );
           },

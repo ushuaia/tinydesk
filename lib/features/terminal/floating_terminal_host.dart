@@ -3,11 +3,10 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+
 import '../../core/app_language.dart';
-import '../../core/ball_snap.dart';
 
 import '../../session/app_session_manager.dart';
-import '../workspace/floating_ball.dart';
 import '../workspace/floating_window_header.dart';
 import '../../session/terminal_controller.dart';
 import 'terminal_view_host.dart';
@@ -23,13 +22,10 @@ class FloatingTerminalHost extends StatefulWidget {
 
 class _FloatingTerminalHostState extends State<FloatingTerminalHost>
     with WidgetsBindingObserver {
-  Offset? _ballOffset;
-
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    unawaited(_loadBallOffset());
   }
 
   @override
@@ -46,17 +42,6 @@ class _FloatingTerminalHostState extends State<FloatingTerminalHost>
     return true;
   }
 
-  Future<void> _loadBallOffset() async {
-    final offset = await loadFloatingBallOffset('terminal');
-    if (!mounted || offset == null) return;
-    setState(() => _ballOffset = offset);
-  }
-
-  Future<void> _saveBallOffset() async {
-    final offset = _ballOffset;
-    if (offset != null) await saveFloatingBallOffset('terminal', offset);
-  }
-
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -65,7 +50,9 @@ class _FloatingTerminalHostState extends State<FloatingTerminalHost>
         // Show the active host's terminal. Other sessions keep their own
         // terminals running in the background — switching never closes them.
         final terminal = widget.manager.terminal;
-        if (!terminal.visible) return const SizedBox.shrink();
+        if (!terminal.visible || !terminal.expanded) {
+          return const SizedBox.shrink();
+        }
 
         final media = MediaQuery.of(context);
         final screen = media.size;
@@ -73,75 +60,15 @@ class _FloatingTerminalHostState extends State<FloatingTerminalHost>
         final keyboard = media.viewInsets.bottom;
         final bottomLimit = screen.height - math.max(keyboard, safe.bottom);
 
-        if (!terminal.expanded) {
-          return Stack(
-            children: [
-              _buildBall(terminal, screen, safe, bottomLimit),
-            ],
-          );
-        }
-
         return Stack(
           children: [
             Positioned.fromRect(
-              rect: Rect.fromLTWH(
-                0,
-                0,
-                screen.width,
-                math.max(0, bottomLimit),
-              ),
+              rect: Rect.fromLTWH(0, 0, screen.width, math.max(0, bottomLimit)),
               child: _buildWindow(terminal),
             ),
           ],
         );
       },
-    );
-  }
-
-  Widget _buildBall(
-    TerminalController terminal,
-    Size screen,
-    EdgeInsets safe,
-    double bottomLimit,
-  ) {
-    final fallback = defaultFloatingBallOffset(screen, bottomLimit, 0.62);
-    final offset = clampFloatingBall(
-      _ballOffset ?? fallback,
-      screen,
-      safe.top,
-      bottomLimit,
-    );
-
-    return Positioned(
-      left: offset.dx,
-      top: offset.dy,
-      child: GestureDetector(
-        onTap: () => unawaited(widget.manager.showTerminal()),
-        onLongPress: () => unawaited(terminal.close()),
-        onPanUpdate: (details) {
-          setState(() {
-            _ballOffset = clampFloatingBall(
-              (_ballOffset ?? offset) + details.delta,
-              screen,
-              safe.top,
-              bottomLimit,
-            );
-          });
-        },
-        onPanEnd: (_) {
-          setState(() {
-            _ballOffset = snapBallToEdge(
-              _ballOffset ?? offset,
-              screen,
-              safe,
-              floatingBallSize,
-              edge: floatingBallEdge,
-            );
-          });
-          unawaited(_saveBallOffset());
-        },
-        child: _TerminalBall(status: terminal.status),
-      ),
     );
   }
 
@@ -155,9 +82,7 @@ class _FloatingTerminalHostState extends State<FloatingTerminalHost>
       height: 30,
       decoration: const BoxDecoration(
         color: Color(0xFFECECEC),
-        border: Border(
-          bottom: BorderSide(color: Color(0xFFDDDDDD), width: 1),
-        ),
+        border: Border(bottom: BorderSide(color: Color(0xFFDDDDDD), width: 1)),
       ),
       child: Row(
         children: [
@@ -184,10 +109,7 @@ class _FloatingTerminalHostState extends State<FloatingTerminalHost>
               ],
             ),
           ),
-          _TabStripIconButton(
-            icon: Icons.add,
-            onPressed: _addTerminalTab,
-          ),
+          _TabStripIconButton(icon: Icons.add, onPressed: _addTerminalTab),
           const SizedBox(width: 6),
         ],
       ),
@@ -197,7 +119,9 @@ class _FloatingTerminalHostState extends State<FloatingTerminalHost>
   Future<void> _renameTerminalTab(int index) async {
     final session = widget.manager.activeSession;
     if (session == null) return;
-    final controller = TextEditingController(text: session.terminalTitle(index));
+    final controller = TextEditingController(
+      text: session.terminalTitle(index),
+    );
     final name = await showDialog<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -236,20 +160,21 @@ class _FloatingTerminalHostState extends State<FloatingTerminalHost>
     if (mounted) setState(() {});
   }
 
-
   Widget _buildWindow(TerminalController terminal) {
     final hostName = widget.manager.activeHost?.name ?? AppL10n.t.terminal;
     final status = terminal.status;
     final banner = switch (status) {
-      TerminalStatus.opening => _TerminalBanner(message: AppL10n.t.openingTerminal),
+      TerminalStatus.opening => _TerminalBanner(
+        message: AppL10n.t.openingTerminal,
+      ),
       TerminalStatus.closed => _TerminalBanner(
-          message: AppL10n.t.terminalDisconnected,
-          onRetry: () => unawaited(terminal.open()),
-        ),
+        message: AppL10n.t.terminalDisconnected,
+        onRetry: () => unawaited(terminal.open()),
+      ),
       TerminalStatus.error => _TerminalBanner(
-          message: terminal.error ?? AppL10n.t.terminalError,
-          onRetry: () => unawaited(terminal.open()),
-        ),
+        message: terminal.error ?? AppL10n.t.terminalError,
+        onRetry: () => unawaited(terminal.open()),
+      ),
       _ => null,
     };
 
@@ -258,17 +183,13 @@ class _FloatingTerminalHostState extends State<FloatingTerminalHost>
       child: Column(
         children: [
           FloatingWindowHeader(
-            leadingInset:
-                Platform.isMacOS ? 88 : 0, // traffic lights zone
+            leadingInset: Platform.isMacOS ? 88 : 0, // traffic lights zone
             title: AppL10n.t.terminalTitle(hostName),
             accentColor: _statusColor(status),
           ),
           _tabStrip(),
           Expanded(
-            child: TerminalViewHost(
-              controller: terminal,
-              banner: banner,
-            ),
+            child: TerminalViewHost(controller: terminal, banner: banner),
           ),
         ],
       ),
@@ -284,53 +205,6 @@ Color _statusColor(TerminalStatus status) {
   };
 }
 
-class _TerminalBall extends StatelessWidget {
-  const _TerminalBall({required this.status});
-
-  final TerminalStatus status;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      label: AppL10n.t.terminal,
-      button: true,
-      child: Material(
-        elevation: 10,
-        color: const Color(0xFF1B1B1B),
-        shape: const CircleBorder(),
-        clipBehavior: Clip.antiAlias,
-        child: SizedBox(
-          width: floatingBallSize,
-          height: floatingBallSize,
-          child: Stack(
-            children: [
-              const Center(
-                child: Icon(Icons.terminal, color: Colors.white, size: 26),
-              ),
-              Positioned(
-                right: 10,
-                top: 10,
-                child: Container(
-                  width: 9,
-                  height: 9,
-                  decoration: BoxDecoration(
-                    color: _statusColor(status),
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: const Color(0xFF1B1B1B),
-                      width: 1.5,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _TerminalBanner extends StatelessWidget {
   const _TerminalBanner({required this.message, this.onRetry});
 
@@ -344,11 +218,7 @@ class _TerminalBanner extends StatelessWidget {
       padding: const EdgeInsets.only(left: 10, right: 4),
       child: Row(
         children: [
-          const Icon(
-            Icons.error_outline,
-            size: 14,
-            color: Color(0xFFFFB020),
-          ),
+          const Icon(Icons.error_outline, size: 14, color: Color(0xFFFFB020)),
           const SizedBox(width: 6),
           Expanded(
             child: Text(
@@ -429,8 +299,9 @@ class _TerminalTabChipState extends State<_TerminalTabChip> {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 12.5,
-                        fontWeight:
-                            widget.active ? FontWeight.w600 : FontWeight.w400,
+                        fontWeight: widget.active
+                            ? FontWeight.w600
+                            : FontWeight.w400,
                         color: widget.active
                             ? const Color(0xFF1A1A1A)
                             : const Color(0xFF666666),
@@ -464,10 +335,7 @@ class _TerminalTabChipState extends State<_TerminalTabChip> {
 }
 
 class _TabStripIconButton extends StatefulWidget {
-  const _TabStripIconButton({
-    required this.icon,
-    required this.onPressed,
-  });
+  const _TabStripIconButton({required this.icon, required this.onPressed});
 
   final IconData icon;
   final VoidCallback onPressed;

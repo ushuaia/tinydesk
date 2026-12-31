@@ -4,7 +4,21 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tinydesk/platform/window_close.dart';
 import 'package:tinydesk/session/app_session_manager.dart';
 import 'package:tinydesk/features/terminal/floating_terminal_host.dart';
+import 'package:tinydesk/features/workspace/floating_dock.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+Finder _terminalIcon() => find.byKey(const ValueKey('floating-dock-terminal'));
+
+Widget _terminalWithDock(AppSessionManager manager) => MaterialApp(
+  home: Scaffold(
+    body: Stack(
+      children: [
+        FloatingTerminalHost(manager: manager),
+        FloatingWindowDock(manager: manager),
+      ],
+    ),
+  ),
+);
 
 Future<void> sendWindowEvent(String method) async {
   final data = const StandardMethodCodec().encodeMethodCall(MethodCall(method));
@@ -17,7 +31,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
-  testWidgets('ball expands into the floating window', (tester) async {
+  testWidgets('dock icon expands into the floating window', (tester) async {
     final manager = AppSessionManager(backgroundTasks: false);
     addTearDown(() async {
       await tester.pumpWidget(const SizedBox.shrink());
@@ -26,18 +40,12 @@ void main() {
     manager.terminal.visible = true;
     manager.terminal.expanded = false;
 
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: FloatingTerminalHost(manager: manager),
-        ),
-      ),
-    );
-    await tester.pump();
+    await tester.pumpWidget(_terminalWithDock(manager));
+    await tester.pumpAndSettle();
 
-    expect(find.byIcon(Icons.terminal), findsOneWidget);
+    expect(_terminalIcon(), findsOneWidget);
 
-    await tester.tap(find.byIcon(Icons.terminal));
+    await tester.tap(_terminalIcon());
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
 
@@ -46,7 +54,9 @@ void main() {
     expect(find.textContaining('Terminal'), findsWidgets);
   });
 
-  testWidgets('minimize returns to the ball and close hides it', (tester) async {
+  testWidgets('minimize returns to the dock icon and close hides it', (
+    tester,
+  ) async {
     final manager = AppSessionManager(backgroundTasks: false);
     addTearDown(() async {
       await tester.pumpWidget(const SizedBox.shrink());
@@ -63,30 +73,24 @@ void main() {
     );
     addTearDown(WindowCloseHandler.unregister);
 
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: FloatingTerminalHost(manager: manager),
-        ),
-      ),
-    );
+    await tester.pumpWidget(_terminalWithDock(manager));
     await tester.pump();
 
-    // The yellow light collapses the window to the ball.
+    // The yellow light collapses the window to a dock icon.
     await sendWindowEvent('minimizeRequested');
-    await tester.pump();
-    expect(find.byIcon(Icons.terminal), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(_terminalIcon(), findsOneWidget);
 
-    // Tapping the ball re-opens the window.
-    await tester.tap(find.byIcon(Icons.terminal));
+    // Tapping the dock icon re-opens the window.
+    await tester.tap(_terminalIcon());
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
 
     // The red light closes it (the terminal is the visible overlay).
     await sendWindowEvent('closeRequested');
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(manager.terminal.visible, isFalse);
-    expect(find.byIcon(Icons.terminal), findsNothing);
+    expect(_terminalIcon(), findsNothing);
   });
 
   testWidgets('didPopRoute minimizes an expanded terminal', (tester) async {
@@ -100,9 +104,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(
-          body: FloatingTerminalHost(manager: manager),
-        ),
+        home: Scaffold(body: FloatingTerminalHost(manager: manager)),
       ),
     );
     await tester.pump();
@@ -127,9 +129,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(
-          body: FloatingTerminalHost(manager: manager),
-        ),
+        home: Scaffold(body: FloatingTerminalHost(manager: manager)),
       ),
     );
     await tester.pump();
@@ -137,29 +137,5 @@ void main() {
     final handled = await tester.binding.handlePopRoute();
 
     expect(handled, isFalse);
-  });
-
-  testWidgets('an unsaved ball rests at the default corner', (tester) async {
-    final manager = AppSessionManager(backgroundTasks: false);
-    addTearDown(() async {
-      await tester.pumpWidget(const SizedBox.shrink());
-      manager.dispose();
-    });
-    manager.terminal.visible = true;
-    manager.terminal.expanded = false;
-
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: FloatingTerminalHost(manager: manager),
-        ),
-      ),
-    );
-    await tester.pump();
-
-    final center = tester.getCenter(find.byIcon(Icons.terminal));
-    // 800x600 test surface: right edge - 12, 62% of the bottom limit.
-    expect(center.dx, closeTo(800 - 12 - 28, 0.01));
-    expect(center.dy, closeTo(600 * 0.62 + 28, 0.01));
   });
 }

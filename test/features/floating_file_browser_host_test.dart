@@ -4,6 +4,8 @@ import 'package:tinydesk/session/app_session_manager.dart';
 import 'package:tinydesk/session/host_session.dart';
 import 'package:tinydesk/session/file_browser_controller.dart';
 import 'package:tinydesk/features/documents/floating_file_browser_host.dart';
+import 'package:tinydesk/features/documents/floating_file_browser_shell.dart';
+import 'package:tinydesk/features/workspace/floating_dock.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _FakeManager extends AppSessionManager {
@@ -22,6 +24,9 @@ class _FakeManager extends AppSessionManager {
 
   @override
   HostSession? get activeSession => null;
+
+  @override
+  void showFileBrowser() => controller.show();
 }
 
 void main() {
@@ -31,72 +36,55 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
-  Widget host(FileBrowserController controller) => MaterialApp(
-        home: Stack(
+  Widget host(FileBrowserController controller) {
+    final manager = _FakeManager(controller);
+    return MaterialApp(
+      home: Scaffold(
+        body: Stack(
           children: [
-            FloatingFileBrowserHost(manager: _FakeManager(controller)),
+            FloatingFileBrowserHost(manager: manager),
+            FloatingWindowDock(manager: manager),
           ],
         ),
-      );
+      ),
+    );
+  }
 
   testWidgets('stays invisible until the controller shows it', (tester) async {
     final controller = FileBrowserController();
     addTearDown(controller.dispose);
     await tester.pumpWidget(host(controller));
 
-    expect(find.byIcon(Icons.folder_open), findsNothing);
+    expect(find.byType(FloatingFileBrowserShell), findsNothing);
 
-    controller.minimize();
-    await tester.pumpWidget(host(controller));
-    await tester.pump();
-
-    expect(find.byIcon(Icons.folder_open), findsNothing);
-  });
-
-  testWidgets('shows the ball when minimized with a visible controller',
-      (tester) async {
-    final controller = FileBrowserController()..show();
-    addTearDown(controller.dispose);
-    await tester.pumpWidget(host(controller));
-
-    // Expanded shows the window (empty here because the fake has no session),
-    // so the ball is hidden.
-    expect(find.byIcon(Icons.folder_open), findsNothing);
-
-    controller.minimize();
-    await tester.pump();
-
-    expect(find.byIcon(Icons.folder_open), findsOneWidget);
-  });
-
-  testWidgets('a stale saved offset cannot push the ball off-screen',
-      (tester) async {
-    SharedPreferences.setMockInitialValues({
-      'filebrowser.ball.x': 5000.0,
-      'filebrowser.ball.y': 5000.0,
-    });
-    final controller = FileBrowserController()..show()..minimize();
-    addTearDown(controller.dispose);
-    await tester.pumpWidget(host(controller));
+    controller.show();
     await tester.pumpAndSettle();
 
-    final ball = tester.getRect(find.byIcon(Icons.folder_open));
-    expect(ball.right, lessThanOrEqualTo(800));
-    expect(ball.bottom, lessThanOrEqualTo(600));
+    expect(find.byType(FloatingFileBrowserShell), findsOneWidget);
+    expect(find.byKey(const ValueKey('floating-dock-files')), findsNothing);
   });
 
-  testWidgets('an unsaved ball rests at the default corner', (tester) async {
-    final controller = FileBrowserController()
-      ..show()
-      ..minimize();
-    addTearDown(controller.dispose);
-    await tester.pumpWidget(host(controller));
-    await tester.pump();
+  testWidgets(
+    'minimized shows a dock icon and tapping it restores the window',
+    (tester) async {
+      final controller = FileBrowserController()..show();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(host(controller));
 
-    final center = tester.getCenter(find.byIcon(Icons.folder_open));
-    expect(center.dx, closeTo(800 - 12 - 28, 0.01));
-    expect(center.dy, closeTo(600 * 0.42 + 28, 0.01));
-  });
+      // Expanded shows the window; the dock icon is hidden.
+      expect(find.byKey(const ValueKey('floating-dock-files')), findsNothing);
+
+      controller.minimize();
+      await tester.pumpAndSettle();
+
+      final icon = find.byKey(const ValueKey('floating-dock-files'));
+      expect(icon, findsOneWidget);
+      await tester.tap(icon);
+      await tester.pumpAndSettle();
+      expect(controller.expanded, isTrue);
+      expect(icon, findsNothing);
+    },
+  );
 
   testWidgets('didPopRoute minimizes an expanded browser', (tester) async {
     final controller = FileBrowserController()..show();
@@ -111,7 +99,9 @@ void main() {
   });
 
   testWidgets('didPopRoute is not handled when minimized', (tester) async {
-    final controller = FileBrowserController()..show()..minimize();
+    final controller = FileBrowserController()
+      ..show()
+      ..minimize();
     addTearDown(controller.dispose);
     await tester.pumpWidget(host(controller));
 
