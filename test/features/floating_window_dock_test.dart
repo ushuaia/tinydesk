@@ -99,7 +99,7 @@ void main() {
     });
   });
 
-  testWidgets('minimized pages line up on the left without overlapping', (
+  testWidgets('minimized pages line up on the right without overlapping', (
     tester,
   ) async {
     final manager = await _openManager();
@@ -122,7 +122,7 @@ void main() {
       final finder = _icon(id);
       expect(finder, findsOneWidget, reason: 'missing dock icon $id');
       final rect = tester.getRect(finder);
-      expect(rect.left, closeTo(12, 0.01));
+      expect(rect.right, closeTo(800 - 12, 0.01));
       expect(rect.width, closeTo(56, 0.01));
       expect(rect.height, closeTo(56, 0.01));
       expect(rect.top, greaterThanOrEqualTo(12 - 0.01));
@@ -155,6 +155,13 @@ void main() {
     expect(session.browser.expanded, isTrue);
     expect(_icon('browser'), findsNothing);
     expect(_icon('chat'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: _icon('chat'),
+        matching: find.byIcon(Icons.auto_awesome),
+      ),
+      findsOneWidget,
+    );
     expect(_icon('files'), findsOneWidget);
 
     // Tapping the chat icon returns to the chat page by minimizing the browser.
@@ -166,7 +173,7 @@ void main() {
     expect(_icon('browser'), findsOneWidget);
   });
 
-  testWidgets('dragging an icon snaps back to the left and avoids overlap', (
+  testWidgets('dragging an icon snaps back to the right and avoids overlap', (
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({
@@ -186,20 +193,20 @@ void main() {
     // Both wanted y=200; one is pushed 68px below the other.
     final browserBefore = tester.getRect(_icon('browser'));
     final filesBefore = tester.getRect(_icon('files'));
-    expect(browserBefore.left, closeTo(12, 0.01));
-    expect(filesBefore.left, closeTo(12, 0.01));
+    expect(browserBefore.right, closeTo(800 - 12, 0.01));
+    expect(filesBefore.right, closeTo(800 - 12, 0.01));
     final sorted = [browserBefore, filesBefore]
       ..sort((a, b) => a.top.compareTo(b.top));
     expect(sorted.first.top, closeTo(200, 0.01));
     expect(sorted.last.top, closeTo(268, 0.01));
 
-    await tester.drag(_icon('browser'), const Offset(220, 140));
+    await tester.drag(_icon('browser'), const Offset(-220, 140));
     await tester.pumpAndSettle();
 
     final browserAfter = tester.getRect(_icon('browser'));
     final filesAfter = tester.getRect(_icon('files'));
-    expect(browserAfter.left, closeTo(12, 0.01));
-    expect(filesAfter.left, closeTo(12, 0.01));
+    expect(browserAfter.right, closeTo(800 - 12, 0.01));
+    expect(filesAfter.right, closeTo(800 - 12, 0.01));
     final afterSorted = [browserAfter, filesAfter]
       ..sort((a, b) => a.top.compareTo(b.top));
     expect(
@@ -273,7 +280,7 @@ void main() {
     await tester.pumpAndSettle();
 
     final rect = tester.getRect(_icon('browser'));
-    expect(rect.left, closeTo(12, 0.01));
+    expect(rect.right, closeTo(800 - 12, 0.01));
     expect(rect.top, closeTo(222, 0.01));
   });
 }

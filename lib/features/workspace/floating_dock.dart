@@ -73,7 +73,7 @@ double defaultFloatingDockY(
   return (top + (bottom - top) * factor).clamp(top, bottom).toDouble();
 }
 
-/// Resolves vertical positions for the left-side icon column.
+/// Resolves vertical positions for the right-side icon column.
 ///
 /// Each icon keeps its desired y when possible. Overlapping icons are packed
 /// with at least [iconSize] + [gap] between their tops; when the stack would
@@ -136,10 +136,10 @@ Map<String, double> resolveFloatingDockLayout({
   return result;
 }
 
-/// Shared left-edge icon column for opened-but-minimized windows.
+/// Shared right-edge icon column for opened-but-minimized windows.
 ///
 /// Clicking an icon restores that window; the currently displayed window
-/// collapses back to its own icon. Icons snap to the left edge on release and
+/// collapses back to its own icon. Icons snap to the right edge on release and
 /// are packed so no two icons overlap.
 class FloatingWindowDock extends StatefulWidget {
   const FloatingWindowDock({super.key, required this.manager});
@@ -190,7 +190,7 @@ class _FloatingWindowDockState extends State<FloatingWindowDock> {
         _DockItem(
           id: floatingDockChat,
           label: AppL10n.t.chatSession,
-          icon: Icons.chat_bubble_outline,
+          icon: Icons.auto_awesome,
           onTap: manager.showWorkspace,
         ),
       );
@@ -276,7 +276,11 @@ class _FloatingWindowDockState extends State<FloatingWindowDock> {
           trackTop,
           bottomLimit - floatingBallSize - floatingBallEdge,
         );
-        final dockLeft = media.padding.left + floatingBallEdge;
+        final dockLeft =
+            screen.width -
+            media.padding.right -
+            floatingBallSize -
+            floatingBallEdge;
         final items = _buildItems();
         if (items.isEmpty) return const SizedBox.shrink();
         final ids = [for (final item in items) item.id];
