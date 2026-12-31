@@ -70,7 +70,9 @@ class MainActivity : FlutterActivity() {
                     var removed = true
                     if (name.isNotEmpty()) {
                         val cookies = android.webkit.CookieManager.getInstance()
-                        removed = cookies.setCookie(
+                        // Android's setCookie returns void; expire the cookie
+                        // and report success as long as the call went through.
+                        cookies.setCookie(
                             "http://127.0.0.1/",
                             "$name=; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/"
                         )
