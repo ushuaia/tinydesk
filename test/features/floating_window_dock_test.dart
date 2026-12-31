@@ -150,6 +150,9 @@ void main() {
     await tester.pumpWidget(_dock(manager));
     await tester.pumpAndSettle();
 
+    final browserStart = tester.getRect(_icon('browser'));
+    final filesStart = tester.getRect(_icon('files'));
+
     await tester.tap(_icon('browser'));
     await tester.pumpAndSettle();
     expect(session.browser.expanded, isTrue);
@@ -163,6 +166,11 @@ void main() {
       findsOneWidget,
     );
     expect(_icon('files'), findsOneWidget);
+    // Showing the chat icon must not move the other icons.
+    final chatMid = tester.getRect(_icon('chat'));
+    final filesMid = tester.getRect(_icon('files'));
+    expect(filesMid.top, closeTo(filesStart.top, 0.01));
+    expect(chatMid.top, lessThan(filesMid.top));
 
     // Tapping the chat icon returns to the chat page by minimizing the browser.
     await tester.tap(_icon('chat'));
@@ -171,14 +179,22 @@ void main() {
     expect(session.browser.visible, isTrue);
     expect(_icon('chat'), findsNothing);
     expect(_icon('browser'), findsOneWidget);
+    expect(tester.getRect(_icon('files')).top, closeTo(filesStart.top, 0.01));
+    expect(
+      tester.getRect(_icon('browser')).top,
+      closeTo(browserStart.top, 0.01),
+    );
   });
 
   testWidgets('dragging an icon snaps back to the right and avoids overlap', (
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({
+      'floatingDock.chat.y': 20.0,
       'floatingDock.browser.y': 200.0,
       'floatingDock.files.y': 200.0,
+      'floatingDock.terminal.y': 400.0,
+      'floatingDock.todo.y': 480.0,
     });
     final manager = await _openManager();
     final session = manager.activeSession!;
@@ -215,6 +231,41 @@ void main() {
     );
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getDouble('floatingDock.browser.y'), browserAfter.top);
+  });
+
+  testWidgets('switching host sessions keeps the same icon position', (
+    tester,
+  ) async {
+    final manager = AppSessionManager(backgroundTasks: false);
+    addTearDown(manager.dispose);
+    const second = Host(
+      id: 'h2',
+      name: 'dev2',
+      host: '127.0.0.1',
+      port: 22,
+      username: 'u',
+      remotePort: 49374,
+      localPort: 49376,
+      autoStartServer: false,
+    );
+    await manager.openHost(_host, '', connect: false, persist: false);
+    await manager.openHost(second, '', connect: false, persist: false);
+    for (final session in manager.sessions) {
+      session.browser.show();
+      session.browser.minimize();
+    }
+    manager.activate('h1');
+
+    await tester.pumpWidget(_dock(manager));
+    await tester.pumpAndSettle();
+    final before = tester.getRect(_icon('browser'));
+
+    manager.activate('h2');
+    await tester.pumpAndSettle();
+    final after = tester.getRect(_icon('browser'));
+
+    expect(after.top, closeTo(before.top, 0.01));
+    expect(after.left, closeTo(before.left, 0.01));
   });
 
   testWidgets('long-pressing an icon closes that window', (tester) async {
@@ -270,6 +321,10 @@ void main() {
     SharedPreferences.setMockInitialValues({
       'browser.ball.x': 1500.0,
       'browser.ball.y': 222.0,
+      'floatingDock.chat.y': 20.0,
+      'floatingDock.files.y': 300.0,
+      'floatingDock.terminal.y': 380.0,
+      'floatingDock.todo.y': 450.0,
     });
     final manager = await _openManager();
     final session = manager.activeSession!;

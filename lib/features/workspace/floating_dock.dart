@@ -256,6 +256,21 @@ class _FloatingWindowDockState extends State<FloatingWindowDock> {
     );
   }
 
+  Map<String, double> _desiredPositions({
+    required double top,
+    required double bottom,
+    String? overrideId,
+    double? overrideY,
+  }) {
+    return {
+      for (final id in _allDockIds)
+        id: id == overrideId
+            ? overrideY!
+            : (_savedY[id] ??
+                  defaultFloatingDockY(id, top: top, bottom: bottom)),
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -281,20 +296,11 @@ class _FloatingWindowDockState extends State<FloatingWindowDock> {
             floatingBallEdge;
         final items = _buildItems();
         if (items.isEmpty) return const SizedBox.shrink();
-        final ids = [for (final item in items) item.id];
-        final desired = <String, double>{
-          for (final item in items)
-            item.id:
-                _savedY[item.id] ??
-                defaultFloatingDockY(
-                  item.id,
-                  top: trackTop,
-                  bottom: trackBottom,
-                ),
-        };
+        // Reserve slots for every page, including currently hidden ones, so
+        // switching windows never shifts the remaining icons.
         final layout = resolveFloatingDockLayout(
-          ids: ids,
-          desiredY: desired,
+          ids: _allDockIds,
+          desiredY: _desiredPositions(top: trackTop, bottom: trackBottom),
           top: trackTop,
           bottom: trackBottom,
         );
@@ -359,26 +365,18 @@ class _FloatingWindowDockState extends State<FloatingWindowDock> {
           final draggedId = _draggingId;
           if (draggedId == null) return;
           final dropY = _dragPos.dy;
-          final current = _buildItems();
-          final ids = [for (final entry in current) entry.id];
-          if (!ids.contains(draggedId)) {
+          if (!_allDockIds.contains(draggedId)) {
             setState(() => _draggingId = null);
             return;
           }
-          final desired = <String, double>{
-            for (final id in ids)
-              id: id == draggedId
-                  ? dropY
-                  : (_savedY[id] ??
-                        defaultFloatingDockY(
-                          id,
-                          top: trackTop,
-                          bottom: trackBottom,
-                        )),
-          };
           final resolved = resolveFloatingDockLayout(
-            ids: ids,
-            desiredY: desired,
+            ids: _allDockIds,
+            desiredY: _desiredPositions(
+              top: trackTop,
+              bottom: trackBottom,
+              overrideId: draggedId,
+              overrideY: dropY,
+            ),
             top: trackTop,
             bottom: trackBottom,
           );
