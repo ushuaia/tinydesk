@@ -252,12 +252,13 @@ String opencodeAuthProbeScript(int id) => r'''
     }
   }
   function collectTokens() {
-    var found = [];
-    function add(token) {
+    var strict = [];
+    var looseList = [];
+    function add(list, token) {
       if (typeof token !== 'string') return;
       var value = token.trim();
       if (value.length < 8 || value.length > 512) return;
-      if (found.indexOf(value) === -1) found.push(value);
+      if (list.indexOf(value) === -1) list.push(value);
     }
     function walk(value, depth, loose) {
       if (depth > 5 || value == null) return;
@@ -265,7 +266,7 @@ String opencodeAuthProbeScript(int id) => r'''
         var trimmed = value.trim();
         if (!trimmed) return;
         if (/^\d+\.[A-Za-z0-9_-]{8,}$/.test(trimmed)) {
-          add(trimmed);
+          add(strict, trimmed);
           return;
         }
         if (trimmed.charAt(0) === '{' || trimmed.charAt(0) === '[') {
@@ -274,7 +275,9 @@ String opencodeAuthProbeScript(int id) => r'''
             return;
           } catch (e) {}
         }
-        if (loose && /^[A-Za-z0-9._~+\/=-]+$/.test(trimmed)) add(trimmed);
+        if (loose && /^[A-Za-z0-9._~+\/=-]+$/.test(trimmed)) {
+          add(looseList, trimmed);
+        }
         return;
       }
       if (typeof value === 'object') {
@@ -285,23 +288,56 @@ String opencodeAuthProbeScript(int id) => r'''
         }
       }
     }
+    function priority(key) {
+      var lower = String(key || '').toLowerCase();
+      if (lower.indexOf('opencode-rune.signin') !== -1) return 0;
+      if (lower.indexOf('session-token') !== -1) return 1;
+      if (lower.indexOf('rune') !== -1) return 2;
+      return 3;
+    }
     function scanStorage(store) {
       try {
+        var entries = [];
         for (var i = 0; i < store.length; i++) {
           var key = store.key(i);
-          var value = store.getItem(key);
-          if (value == null) continue;
-          var lower = String(key || '').toLowerCase();
+          entries.push({key: key, value: store.getItem(key)});
+        }
+        entries.sort(function (a, b) {
+          return priority(a.key) - priority(b.key);
+        });
+        for (var j = 0; j < entries.length; j++) {
+          var entry = entries[j];
+          if (entry.value == null) continue;
+          var lower = String(entry.key || '').toLowerCase();
           var loose = lower.indexOf('rune') !== -1 ||
               lower.indexOf('signin') !== -1 ||
               lower.indexOf('token') !== -1;
-          walk(value, 0, loose);
+          walk(entry.value, 0, loose);
         }
       } catch (e) {}
     }
     try { scanStorage(window.localStorage); } catch (e) {}
     try { scanStorage(window.sessionStorage); } catch (e) {}
-    return found;
+    var result = strict.slice();
+    for (var k = 0; k < looseList.length; k++) {
+      if (result.indexOf(looseList[k]) === -1) result.push(looseList[k]);
+    }
+    return result;
+  }
+  async function run() {
+    if (await checkAuth(null)) { post(true, null); return; }
+    var tokens = collectTokens();
+    var seen = {};
+    var tried = 0;
+    for (var i = 0; i < tokens.length && tried < 12; i++) {
+      var token = tokens[i];
+      if (seen[token]) continue;
+      seen[token] = true;
+      tried++;
+      var headers = { Authorization: 'Basic ' + btoa('opencode:' + token) };
+      if (await checkAuth(headers)) { post(true, token); return; }
+    }
+    post(false, null);
   }
   async function run() {
     if (await checkAuth(null)) { post(true, null); return; }
