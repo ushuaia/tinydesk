@@ -673,9 +673,6 @@ class _HostWorkspaceViewState extends State<_HostWorkspaceView> {
           },
           onPageFinished: (_) {
             if (page.backend == AgentBackendId.opencode) {
-              if (defaultTargetPlatform == TargetPlatform.macOS) {
-                controller.runJavaScript(workspaceWideLayoutScript);
-              }
               controller.runJavaScript(
                 workspaceLanguageScript(widget.language.resolvedCode),
               );
@@ -686,6 +683,9 @@ class _HostWorkspaceViewState extends State<_HostWorkspaceView> {
               controller.runJavaScript(workspacePageHealthScript);
               if (page.auth == _WorkspaceAuth.checking) {
                 unawaited(_ensureOpencodeAuthenticated(page));
+              } else if (page.auth == _WorkspaceAuth.verified &&
+                  defaultTargetPlatform == TargetPlatform.macOS) {
+                controller.runJavaScript(workspaceWideLayoutScript);
               }
             } else {
               if (page.auth == _WorkspaceAuth.pairing) {
@@ -866,12 +866,14 @@ class _HostWorkspaceViewState extends State<_HostWorkspaceView> {
     page.loginUrl = null;
     page.pageState = 'rendered';
     page.webRetries = 0;
-    if (page.auth == _WorkspaceAuth.verified) {
-      if (mounted) setState(() {});
-      return;
-    }
+    final wasVerified = page.auth == _WorkspaceAuth.verified;
     page.auth = _WorkspaceAuth.verified;
     if (mounted) setState(() {});
+    if (!wasVerified &&
+        defaultTargetPlatform == TargetPlatform.macOS &&
+        page.webView != null) {
+      unawaited(page.webView!.runJavaScript(workspaceWideLayoutScript));
+    }
   }
 
   /// Mid-session 401 (expired cookie/token): keep the current route as the

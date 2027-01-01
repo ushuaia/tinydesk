@@ -160,8 +160,31 @@ const workspacePageHealthScript = r'''
 
 /// Desktop windows are wide enough that the web UI's centered max-width
 /// layout wastes space. Mobile keeps its own layout.
+///
+/// opencode 2.6 (DOM UI): inject CSS overriding the centered max-width grid.
+/// opencode 2.7+ (Rune canvas UI): CSS cannot reach the canvas layout, so use
+/// opencode's own widest Timeline width setting ("wide") and reload once.
 const workspaceWideLayoutScript = r'''
 (function () {
+  try {
+    var settingsKey = 'opencode.global.dat:settings.v3';
+    var raw = localStorage.getItem(settingsKey);
+    if (raw) {
+      var settings = JSON.parse(raw);
+      if (settings && typeof settings === 'object') {
+        if (!settings.general || typeof settings.general !== 'object') {
+          settings.general = {};
+        }
+        if (settings.general.timelineWidth !== 'wide') {
+          settings.general.timelineWidth = 'wide';
+          localStorage.setItem(settingsKey, JSON.stringify(settings));
+          location.reload();
+          return;
+        }
+      }
+    }
+  } catch (e) {}
+
   function apply() {
     if (document.getElementById('oc-wide-layout')) return;
     var style = document.createElement('style');
@@ -170,7 +193,7 @@ const workspaceWideLayoutScript = r'''
       'html, body { max-width: none !important; width: 100% !important; }',
       '#root { max-width: none !important; width: 100% !important; }',
       'main { max-width: none !important; width: 100% !important; }',
-      // opencode uses a fixed 280px + 720px grid; let the content column grow.
+      // opencode 2.6 uses a fixed 280px + 720px grid; let the content column grow.
       // Keep this scoped so session rows keep their own internal flex layout.
       '.scroll-view__viewport > .grid { max-width: none !important; width: 100% !important; margin-left: 0 !important; margin-right: 0 !important; grid-template-columns: 280px minmax(0, 1fr) !important; }',
       '.scroll-view__viewport section { max-width: none !important; width: 100% !important; }',
