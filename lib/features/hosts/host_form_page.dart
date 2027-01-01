@@ -6,6 +6,7 @@ import '../../core/app_language.dart';
 import 'package:flutter/services.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../agent/agent_backend.dart';
 import '../../data/host.dart';
 import '../../data/host_repository.dart';
 import '../../data/key_generator.dart';
@@ -46,6 +47,7 @@ class _HostFormPageState extends State<HostFormPage> {
   String? _generatedPublicKey;
   bool _saving = false;
   bool _isLocal = false;
+  AgentPreference _agentPreference = AgentPreference.auto;
 
   bool get _isEditing => widget.initialHost != null;
 
@@ -59,6 +61,7 @@ class _HostFormPageState extends State<HostFormPage> {
       _port.text = existing.port.toString();
       _username.text = existing.username;
       _isLocal = existing.isLocal;
+      _agentPreference = existing.agentPreference;
     }
   }
 
@@ -222,6 +225,7 @@ class _HostFormPageState extends State<HostFormPage> {
       autoStartServer: true,
       knownHostFingerprint: existing?.knownHostFingerprint,
       lastConnectedAt: existing?.lastConnectedAt,
+      agentPreference: _agentPreference,
     );
 
     try {
@@ -375,6 +379,30 @@ class _HostFormPageState extends State<HostFormPage> {
                 obscureText: true,
               ),
               ],
+              const SizedBox(height: 16),
+              DropdownButtonFormField<AgentPreference>(
+                initialValue: _agentPreference,
+                decoration: InputDecoration(
+                  labelText: AppL10n.t.agentFormLabel,
+                ),
+                items: [
+                  DropdownMenuItem(
+                    value: AgentPreference.auto,
+                    child: Text(AppL10n.t.agentAuto),
+                  ),
+                  DropdownMenuItem(
+                    value: AgentPreference.opencode,
+                    child: Text(AppL10n.t.agentOpencode),
+                  ),
+                  DropdownMenuItem(
+                    value: AgentPreference.dsh,
+                    child: Text(AppL10n.t.agentDsh),
+                  ),
+                ],
+                onChanged: (value) => setState(() {
+                  _agentPreference = value ?? AgentPreference.auto;
+                }),
+              ),
               const SizedBox(height: 24),
               FilledButton(
                 onPressed: _saving ? null : _save,

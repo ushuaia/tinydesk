@@ -838,5 +838,29 @@
   "siteDeleteBody": "The site “{name}” is removed from the list.",
   "browserLoadFailed": "Page failed to load: {detail}",
   "siteAddress": "Address",
-  "siteUrlInvalid": "Invalid address, e.g. http://192.168.1.10:3000/app"
+  "siteUrlInvalid": "Invalid address, e.g. http://192.168.1.10:3000/app",
+  "agentMenu": "Switch agent",
+  "agentAuto": "Auto",
+  "agentOpencode": "OpenCode",
+  "agentDsh": "DeepSeek Harness",
+  "agentSwitchFailed": "Failed to switch agent: {error}",
+  "@agentSwitchFailed": {
+    "placeholders": {
+      "error": {"type": "String"}
+    }
+  },
+  "dshNotInstalled": "DeepSeek Harness (dsh) was not found on the host. Install dsh first (Node 24.22.3+ or 26.13.1+ required).",
+  "dshNotRunning": "DeepSeek Harness is not running and auto-start is disabled for this host.",
+  "dshStartFailed": "Failed to start DeepSeek Harness: {detail}",
+  "@dshStartFailed": {
+    "placeholders": {
+      "detail": {"type": "String"}
+    }
+  },
+  "dshVersionLabel": "DeepSeek Harness version",
+  "agentAutoSubtitle": "Last successful first, then OpenCode",
+  "agentNotInstalled": "Not installed",
+  "agentOpencodeUpgrade": "Upgrade OpenCode…",
+  "agentFormLabel": "Agent backend",
+  "diagBackend": "Agent backend"
 }

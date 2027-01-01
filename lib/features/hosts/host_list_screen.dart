@@ -12,8 +12,10 @@ import '../../session/session_scope.dart';
 import '../../core/app_language.dart';
 import '../../data/host.dart';
 import '../../data/host_repository.dart';
+import '../../agent/agent_cookie_tracker.dart';
 import '../../data/port_allocator.dart';
 import '../../data/private_key_store.dart';
+import '../../data/workspace_state_store.dart';
 import '../../data/favorite_store.dart';
 import '../../platform/web_data.dart';
 import '../settings/settings_page.dart';
@@ -216,6 +218,13 @@ class _HostListScreenState extends State<HostListScreen> {
     await widget.repository.delete(host.id);
     await _favorites.removeForHost(host.id);
     await _webData.clearSessionCookie(host.localPort);
+    final dshCookies = await WorkspaceStateStore()
+        .loadDshCookieNames(host.id);
+    for (final name in dshCookies) {
+      await _webData.clearCookie(name);
+    }
+    await WorkspaceStateStore().clearDshCookieNames(host.id);
+    AgentCookieTracker.forget(host.id);
     if (mounted) _reload();
   }
 
@@ -225,7 +234,13 @@ class _HostListScreenState extends State<HostListScreen> {
   Future<Host> _resolveLocalPort(Host host) async {
     final hosts = await widget.repository.all();
     final others = hosts.where((h) => h.id != host.id).toList();
-    if (!others.any((h) => h.localPort == host.localPort)) return host;
+    final usedByOthers = <int>{
+      for (final h in others) ...[h.localPort, h.dshLocalPort],
+    };
+    if (!usedByOthers.contains(host.localPort) &&
+        !usedByOthers.contains(host.dshLocalPort)) {
+      return host;
+    }
     final port = const PortAllocator().nextAvailable(others);
     final updated = host.copyWith(localPort: port);
     await widget.repository.upsert(updated);

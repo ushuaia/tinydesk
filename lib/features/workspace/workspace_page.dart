@@ -29,7 +29,7 @@ class WorkspacePage extends StatelessWidget {
     this.onDocuments,
     this.onTodo,
     this.onBrowser,
-    this.onUpgrade,
+    this.onAgent,
     this.onTerminal,
     this.tabs,
     this.activeHostId,
@@ -49,7 +49,7 @@ class WorkspacePage extends StatelessWidget {
   final VoidCallback? onDocuments;
   final VoidCallback? onTodo;
   final VoidCallback? onBrowser;
-  final VoidCallback? onUpgrade;
+  final VoidCallback? onAgent;
   final VoidCallback? onTerminal;
 
   /// Open sessions shown as switchable chips. When null the toolbar shows
@@ -130,9 +130,9 @@ class WorkspacePage extends StatelessWidget {
                           ),
                           const SizedBox(width: 4),
                           _FloatingButton(
-                            icon: Icons.system_update_alt,
-                            tooltip: AppL10n.t.opencodeUpgrade,
-                            onPressed: onUpgrade,
+                            icon: Icons.smart_toy_outlined,
+                            tooltip: AppL10n.t.agentMenu,
+                            onPressed: onAgent,
                           ),
                           const SizedBox(width: 4),
                           _FloatingButton(

@@ -39,6 +39,24 @@ void main() {
     expect(find.text('dev box'), findsOneWidget);
   });
 
+  testWidgets('agent button invokes onAgent', (tester) async {
+    var called = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: WorkspacePage(
+          title: 'dev box',
+          snapshot: const ConnectionSnapshot(phase: ConnectionPhase.ready),
+          onAgent: () => called = true,
+        ),
+      ),
+    );
+
+    await tester.tap(find.byIcon(Icons.smart_toy_outlined));
+    await tester.pump();
+
+    expect(called, isTrue);
+  });
+
   testWidgets('terminal button invokes onTerminal', (tester) async {
     var called = false;
     await tester.pumpWidget(

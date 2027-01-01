@@ -16,6 +16,7 @@ import '../../data/favorite_sync.dart';
 import '../../data/remote_file.dart';
 import '../../platform/file_saver.dart';
 import '../../platform/rail_input_blocker.dart';
+import '../../agent/agent_backend.dart';
 import '../../opencode/opencode_client.dart';
 import '../../ssh/tunnel_session.dart';
 import 'document_handle.dart';
@@ -717,16 +718,28 @@ class _RemoteFileBrowserPageState extends State<RemoteFileBrowserPage> {
       final active = manager.activeSession;
       final snapshot = active?.connection.state;
       if (snapshot != null) {
-        final origin = 'http://127.0.0.1:${active!.host.localPort}';
-        final cookie = await const WebData().sessionCookie(active.host.localPort);
-        final projects = await OpencodeClient().listProjects(
-          origin,
-          cookieName: cookie?.key,
-          cookieValue: cookie?.value,
-        );
-        for (final project in projects) {
-          if (project.directory.isNotEmpty && project.directory != '/') {
-            paths.add(project.directory);
+        final backend = active!.connection.activeBackend;
+        if (backend == AgentBackendId.dsh) {
+          // dsh has no project registry API: fall back to the home directory
+          // in addition to favorites/recent paths already seeded above.
+          final home = await active.connection.session?.homeDirectory();
+          if (home != null && home.isNotEmpty && home != '/') {
+            paths.add(home);
+          }
+        } else {
+          final origin = 'http://127.0.0.1:${active.host.localPort}';
+          final cookie = await const WebData().sessionCookie(
+            active.host.localPort,
+          );
+          final projects = await OpencodeClient().listProjects(
+            origin,
+            cookieName: cookie?.key,
+            cookieValue: cookie?.value,
+          );
+          for (final project in projects) {
+            if (project.directory.isNotEmpty && project.directory != '/') {
+              paths.add(project.directory);
+            }
           }
         }
       }

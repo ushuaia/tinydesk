@@ -4,6 +4,7 @@ import '../core/app_language.dart';
 
 import 'package:flutter/widgets.dart';
 
+import '../agent/agent_backend.dart';
 import '../data/host.dart';
 import '../data/host_repository.dart';
 import '../data/open_sessions_store.dart';
@@ -369,6 +370,24 @@ class AppSessionManager extends ChangeNotifier with WidgetsBindingObserver {
       session.privateKey,
       passphrase: session.passphrase,
     );
+  }
+
+  /// Applies a host edit that only affects agent selection: an explicit
+  /// backend switches the live tunnel immediately (the tunnel stays up), an
+  /// auto preference is just remembered for the next selection/reconnect.
+  /// Throws when the requested backend cannot be started; the current
+  /// backend keeps serving in that case.
+  Future<void> applyHostAgent(Host updatedHost) async {
+    final session = _sessions[updatedHost.id];
+    if (session == null) return;
+    final target = updatedHost.agentPreference.backend;
+    if (target != null && session.isReady) {
+      await session.connection.switchAgent(updatedHost, target);
+    } else {
+      session.connection.updateHost(updatedHost);
+    }
+    session.host = updatedHost;
+    _notify();
   }
 
   /// Legacy API: disconnect the active session.

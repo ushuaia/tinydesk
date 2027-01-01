@@ -1453,4 +1453,52 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get siteUrlInvalid =>
       'Invalid address, e.g. http://192.168.1.10:3000/app';
+
+  @override
+  String get agentMenu => 'Switch agent';
+
+  @override
+  String get agentAuto => 'Auto';
+
+  @override
+  String get agentOpencode => 'OpenCode';
+
+  @override
+  String get agentDsh => 'DeepSeek Harness';
+
+  @override
+  String agentSwitchFailed(String error) {
+    return 'Failed to switch agent: $error';
+  }
+
+  @override
+  String get dshNotInstalled =>
+      'DeepSeek Harness (dsh) was not found on the host. Install dsh first (Node 24.22.3+ or 26.13.1+ required).';
+
+  @override
+  String get dshNotRunning =>
+      'DeepSeek Harness is not running and auto-start is disabled for this host.';
+
+  @override
+  String dshStartFailed(String detail) {
+    return 'Failed to start DeepSeek Harness: $detail';
+  }
+
+  @override
+  String get dshVersionLabel => 'DeepSeek Harness version';
+
+  @override
+  String get agentAutoSubtitle => 'Last successful first, then OpenCode';
+
+  @override
+  String get agentNotInstalled => 'Not installed';
+
+  @override
+  String get agentOpencodeUpgrade => 'Upgrade OpenCode…';
+
+  @override
+  String get agentFormLabel => 'Agent backend';
+
+  @override
+  String get diagBackend => 'Agent backend';
 }

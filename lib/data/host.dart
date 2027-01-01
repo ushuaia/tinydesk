@@ -1,3 +1,5 @@
+import '../agent/agent_backend.dart';
+
 class Host {
   const Host({
     required this.id,
@@ -13,6 +15,7 @@ class Host {
     this.hasPassphrase = false,
     this.knownHostFingerprint,
     this.lastConnectedAt,
+    this.agentPreference = AgentPreference.auto,
   });
 
   final String id;
@@ -33,8 +36,20 @@ class Host {
   final String? knownHostFingerprint;
   final DateTime? lastConnectedAt;
 
+  /// Which agent backend to use for this host; [AgentPreference.auto] picks
+  /// the last successful backend or the first available one.
+  final AgentPreference agentPreference;
+
   bool get isLocal => type == 'local';
   bool get isSsh => type == 'ssh';
+
+  /// Stable local port for the DeepSeek Harness web forward. Derived from
+  /// [localPort] so legacy hosts need no migration and every host gets a
+  /// distinct port; kept 1000 away from opencode's local port range.
+  int get dshLocalPort {
+    final candidate = localPort + 1000;
+    return candidate <= 65535 ? candidate : localPort - 1000;
+  }
 
   Host copyWith({
     String? name,
@@ -49,6 +64,7 @@ class Host {
     bool? autoStartServer,
     String? knownHostFingerprint,
     DateTime? lastConnectedAt,
+    AgentPreference? agentPreference,
   }) {
     return Host(
       id: id,
@@ -64,6 +80,7 @@ class Host {
       autoStartServer: autoStartServer ?? this.autoStartServer,
       knownHostFingerprint: knownHostFingerprint ?? this.knownHostFingerprint,
       lastConnectedAt: lastConnectedAt ?? this.lastConnectedAt,
+      agentPreference: agentPreference ?? this.agentPreference,
     );
   }
 
@@ -81,6 +98,7 @@ class Host {
         'autoStartServer': autoStartServer,
         'knownHostFingerprint': knownHostFingerprint,
         'lastConnectedAt': lastConnectedAt?.toIso8601String(),
+        'agentPreference': agentPreference.name,
       };
 
   factory Host.fromJson(Map<String, dynamic> json) => Host(
@@ -99,5 +117,8 @@ class Host {
         lastConnectedAt: json['lastConnectedAt'] == null
             ? null
             : DateTime.parse(json['lastConnectedAt'] as String),
+        agentPreference: AgentPreferenceX.parse(
+          json['agentPreference'] as String?,
+        ),
       );
 }

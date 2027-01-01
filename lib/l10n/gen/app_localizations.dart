@@ -2611,6 +2611,90 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Invalid address, e.g. http://192.168.1.10:3000/app'**
   String get siteUrlInvalid;
+
+  /// No description provided for @agentMenu.
+  ///
+  /// In en, this message translates to:
+  /// **'Switch agent'**
+  String get agentMenu;
+
+  /// No description provided for @agentAuto.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto'**
+  String get agentAuto;
+
+  /// No description provided for @agentOpencode.
+  ///
+  /// In en, this message translates to:
+  /// **'OpenCode'**
+  String get agentOpencode;
+
+  /// No description provided for @agentDsh.
+  ///
+  /// In en, this message translates to:
+  /// **'DeepSeek Harness'**
+  String get agentDsh;
+
+  /// No description provided for @agentSwitchFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed to switch agent: {error}'**
+  String agentSwitchFailed(String error);
+
+  /// No description provided for @dshNotInstalled.
+  ///
+  /// In en, this message translates to:
+  /// **'DeepSeek Harness (dsh) was not found on the host. Install dsh first (Node 24.22.3+ or 26.13.1+ required).'**
+  String get dshNotInstalled;
+
+  /// No description provided for @dshNotRunning.
+  ///
+  /// In en, this message translates to:
+  /// **'DeepSeek Harness is not running and auto-start is disabled for this host.'**
+  String get dshNotRunning;
+
+  /// No description provided for @dshStartFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed to start DeepSeek Harness: {detail}'**
+  String dshStartFailed(String detail);
+
+  /// No description provided for @dshVersionLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'DeepSeek Harness version'**
+  String get dshVersionLabel;
+
+  /// No description provided for @agentAutoSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Last successful first, then OpenCode'**
+  String get agentAutoSubtitle;
+
+  /// No description provided for @agentNotInstalled.
+  ///
+  /// In en, this message translates to:
+  /// **'Not installed'**
+  String get agentNotInstalled;
+
+  /// No description provided for @agentOpencodeUpgrade.
+  ///
+  /// In en, this message translates to:
+  /// **'Upgrade OpenCode…'**
+  String get agentOpencodeUpgrade;
+
+  /// No description provided for @agentFormLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Agent backend'**
+  String get agentFormLabel;
+
+  /// No description provided for @diagBackend.
+  ///
+  /// In en, this message translates to:
+  /// **'Agent backend'**
+  String get diagBackend;
 }
 
 class _AppLocalizationsDelegate

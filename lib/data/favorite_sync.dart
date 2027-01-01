@@ -1,3 +1,4 @@
+import '../agent/agent_backend.dart';
 import '../session/app_session_manager.dart';
 import '../core/connection_state.dart';
 import '../session/host_session.dart';
@@ -17,8 +18,8 @@ class FavoriteSync {
     required this.manager,
     FavoriteIndex? index,
     OpencodeClient? client,
-  })  : index = index ?? FavoriteIndex(),
-        _client = client ?? OpencodeClient();
+  }) : index = index ?? FavoriteIndex(),
+       _client = client ?? OpencodeClient();
 
   static const remoteFile = 'favorites.json';
 
@@ -59,8 +60,18 @@ class FavoriteSync {
   Future<List<String>> _projectRoots(HostSession session) async {
     final state = session.connection.state;
     if (state.phase != ConnectionPhase.ready) return const [];
+    if (session.connection.activeBackend == AgentBackendId.dsh) {
+      // DeepSeek Harness has no opencode project API; sync the home root.
+      try {
+        final home = await session.connection.session?.homeDirectory();
+        if (home != null && home.isNotEmpty && home != '/') return [home];
+      } catch (_) {}
+      return const [];
+    }
     try {
-      final cookie = await const WebData().sessionCookie(session.host.localPort);
+      final cookie = await const WebData().sessionCookie(
+        session.host.localPort,
+      );
       final projects = await _client
           .listProjects(
             'http://127.0.0.1:${session.host.localPort}',
@@ -107,8 +118,7 @@ class FavoriteSync {
     final local = all
         .where(
           (item) =>
-              item.hostId == hostId &&
-              (item.projectRoot ?? '') == projectRoot,
+              item.hostId == hostId && (item.projectRoot ?? '') == projectRoot,
         )
         .toList();
     final remote = parseRemoteFavorites(

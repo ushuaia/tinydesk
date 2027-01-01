@@ -21,11 +21,15 @@ class WebData {
   /// Removes only the session cookie that belongs to [localPort]. Cookie
   /// names carry the port (`opencode_session_<port>`), so deleting one host
   /// must not wipe the other hosts' sessions.
-  Future<void> clearSessionCookie(int localPort) async {
+  Future<void> clearSessionCookie(int localPort) =>
+      clearCookie(sessionCookieName(localPort));
+
+  /// Removes one cookie by name from the shared WebView cookie jar (used for
+  /// OpenCode's port-named session cookies and DeepSeek Harness cookies).
+  Future<void> clearCookie(String name) async {
+    if (name.isEmpty) return;
     try {
-      await _channel.invokeMethod<void>('clearSessionCookie', {
-        'name': sessionCookieName(localPort),
-      });
+      await _channel.invokeMethod<void>('clearSessionCookie', {'name': name});
     } catch (_) {}
   }
 

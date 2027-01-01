@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:cryptography/cryptography.dart';
 import 'package:uuid/uuid.dart';
 
+import '../agent/agent_backend.dart';
 import 'host.dart';
 import 'host_repository.dart';
 import 'port_allocator.dart';
@@ -28,6 +29,7 @@ class HostTransferData {
     required this.autoStart,
     required this.privateKey,
     required this.passphrase,
+    this.agentPreference = AgentPreference.auto,
   });
 
   final String name;
@@ -36,6 +38,7 @@ class HostTransferData {
   final String username;
   final int remotePort;
   final bool autoStart;
+  final AgentPreference agentPreference;
   final String privateKey;
   final String? passphrase;
 
@@ -51,6 +54,7 @@ class HostTransferData {
       username: host.username,
       remotePort: host.remotePort,
       autoStart: host.autoStartServer,
+      agentPreference: host.agentPreference,
       privateKey: privateKey,
       passphrase: passphrase,
     );
@@ -63,6 +67,7 @@ class HostTransferData {
         'username': username,
         'remotePort': remotePort,
         'autoStart': autoStart,
+        'agentPreference': agentPreference.name,
         'privateKey': privateKey,
         'passphrase': passphrase,
       };
@@ -90,6 +95,9 @@ class HostTransferData {
       username: username,
       remotePort: remotePort,
       autoStart: json['autoStart'] as bool? ?? true,
+      agentPreference: AgentPreferenceX.parse(
+        json['agentPreference'] as String?,
+      ),
       privateKey: privateKey,
       passphrase: json['passphrase'] as String?,
     );
@@ -354,6 +362,7 @@ Future<Host> importHostFromTransfer(
     autoStartServer: data.autoStart,
     knownHostFingerprint: existing?.knownHostFingerprint,
     lastConnectedAt: existing?.lastConnectedAt,
+    agentPreference: existing?.agentPreference ?? data.agentPreference,
   );
 
   await keyStore.save(id, data.privateKey, data.passphrase);

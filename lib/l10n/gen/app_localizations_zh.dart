@@ -1391,4 +1391,51 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get siteUrlInvalid => '地址无效，示例：http://192.168.1.10:3000/app';
+
+  @override
+  String get agentMenu => '切换 Agent';
+
+  @override
+  String get agentAuto => '自动选择';
+
+  @override
+  String get agentOpencode => 'OpenCode';
+
+  @override
+  String get agentDsh => 'DeepSeek Harness';
+
+  @override
+  String agentSwitchFailed(String error) {
+    return '切换 Agent 失败：$error';
+  }
+
+  @override
+  String get dshNotInstalled =>
+      '未检测到 DeepSeek Harness（dsh）。请先在主机安装 dsh（需要 Node 24.22.3+ 或 26.13.1+）。';
+
+  @override
+  String get dshNotRunning => 'DeepSeek Harness 未运行，且该主机未开启自动启动。';
+
+  @override
+  String dshStartFailed(String detail) {
+    return '启动 DeepSeek Harness 失败：$detail';
+  }
+
+  @override
+  String get dshVersionLabel => 'DeepSeek Harness 版本';
+
+  @override
+  String get agentAutoSubtitle => '优先上次成功后端，其次 OpenCode';
+
+  @override
+  String get agentNotInstalled => '未安装';
+
+  @override
+  String get agentOpencodeUpgrade => '升级 OpenCode…';
+
+  @override
+  String get agentFormLabel => 'Agent 后端';
+
+  @override
+  String get diagBackend => 'Agent 后端';
 }

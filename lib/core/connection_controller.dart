@@ -4,8 +4,11 @@ import '../core/app_language.dart';
 
 import 'package:flutter/foundation.dart';
 
+import '../agent/agent_backend.dart';
+import '../agent/agent_backend_runtime.dart';
+import '../agent/agent_state_store.dart';
+import '../agent/dsh_runtime.dart';
 import '../data/host.dart';
-import '../opencode/opencode_client.dart';
 import '../opencode/opencode_errors.dart';
 import '../ssh/ssh_connector.dart';
 import '../ssh/ssh_errors.dart';
@@ -23,6 +26,8 @@ import 'connection_state.dart';
 class ConnectionController extends ValueNotifier<ConnectionSnapshot> {
   ConnectionController({
     TunnelOpener? opener,
+    AgentBackends? backends,
+    AgentStateStore? agentStateStore,
     this.connectTimeout = const Duration(seconds: 90),
     this.keepAliveInterval = const Duration(seconds: 30),
     this.keepAliveTimeout = const Duration(seconds: 20),
@@ -33,7 +38,9 @@ class ConnectionController extends ValueNotifier<ConnectionSnapshot> {
       Duration(seconds: 30),
     ],
     DateTime Function()? now,
-  }) : _opener = opener ?? openSshTunnel,
+  }) : _opener = opener ?? openSshHostTunnel,
+       _backends = backends ?? const AgentBackends(),
+       _agentStore = agentStateStore ?? const AgentStateStore(),
        _now = now ?? DateTime.now,
        super(const ConnectionSnapshot(phase: ConnectionPhase.idle));
 
@@ -53,8 +60,20 @@ class ConnectionController extends ValueNotifier<ConnectionSnapshot> {
   final List<Duration> autoReconnectDelays;
 
   final TunnelOpener _opener;
+  final AgentBackends _backends;
+  final AgentStateStore _agentStore;
   final DateTime Function() _now;
   bool _keepAliveBusy = false;
+
+  AgentBackendId? _activeBackend;
+  AgentEndpoint? _activeEndpoint;
+
+  /// Which agent backend is currently serving this connection, or null when
+  /// no connection is ready.
+  AgentBackendId? get activeBackend => _activeBackend;
+
+  /// The ready endpoint of [activeBackend] (origin, dsh token URL, ports).
+  AgentEndpoint? get activeEndpoint => _activeEndpoint;
 
   TunnelSession? _session;
   Timer? _keepAliveTimer;
@@ -181,25 +200,53 @@ class ConnectionController extends ValueNotifier<ConnectionSnapshot> {
       unawaited(session.closed.then((_) => _handleClosed(session)));
 
       _set(ConnectionPhase.tunneling);
-      _set(ConnectionPhase.probing);
 
-      final baseUrl = 'http://127.0.0.1:${host.localPort}';
-      var status = await session.probe(baseUrl);
-
-      if (status == ServerStatus.offline && host.autoStartServer) {
-        _set(ConnectionPhase.startingServer);
-        await _withDeadline(session.startService());
-        status = await session.probe(baseUrl);
+      final last = host.agentPreference == AgentPreference.auto
+          ? await _agentStore.lastBackend(host.id)
+          : null;
+      final candidates = _backends.candidates(host.agentPreference, last);
+      Object? firstError;
+      String? firstMessage;
+      AgentEndpoint? endpoint;
+      for (final backend in candidates) {
+        try {
+          endpoint = await _withDeadline(
+            backend.ensure(
+              session: session,
+              host: host,
+              autoStart: host.autoStartServer,
+              onPhase: _set,
+            ),
+          );
+          break;
+        } catch (error) {
+          final message = _agentErrorMessage(error);
+          debugPrint(
+            'connect: ${backend.id.name} failed for ${host.name}: $message',
+          );
+          if (firstError == null) {
+            firstError = error;
+            firstMessage = message;
+          }
+          if (candidates.length == 1) rethrow;
+        }
+      }
+      if (endpoint == null) {
+        throw ServerUnreachable(
+          firstMessage ?? AppL10n.t.connectionFailedTitle,
+          cause: firstError,
+        );
       }
 
-      if (status == ServerStatus.offline) {
-        debugPrint('connect: probe offline for ${host.name} ($baseUrl)');
-        throw ServerUnreachable(AppL10n.t.remoteOpencodeUnreachable);
-      }
-      debugPrint('connect: probe ok for ${host.name}');
-
+      _activeBackend = endpoint.backend;
+      _activeEndpoint = endpoint;
       _lastFailureAt = null;
       _autoReconnectAttempts = 0;
+      await _agentStore.setLastBackend(host.id, endpoint.backend);
+      debugPrint(
+        'connect ok for ${host.name} (agent ${endpoint.backend.name})',
+      );
+
       state = state.copyWith(phase: ConnectionPhase.ready);
       _startKeepAlive();
     } on SshError catch (error) {
@@ -214,11 +261,96 @@ class ConnectionController extends ValueNotifier<ConnectionSnapshot> {
         'connect failed (opencode ${host.name}): ${error.userMessage}',
       );
       _fail(error.userMessage, automatic: automatic);
+    } on DshRuntimeException catch (error) {
+      debugPrint('connect failed (dsh ${host.name}): $error');
+      _fail(error.toString(), automatic: automatic);
     } catch (error) {
       debugPrint('connect failed (${host.name}): $error');
       _fail(AppL10n.t.connectionFailed(error.toString()), automatic: automatic);
     } finally {
       _connecting = false;
+    }
+  }
+
+  String _agentErrorMessage(Object error) {
+    if (error is OpencodeError) return error.userMessage;
+    if (error is DshRuntimeException) return error.toString();
+    return error.toString();
+  }
+
+  /// Switches this already-open session to [target] without opening a new SSH
+  /// connection or disturbing terminal/files/browser windows. The previous
+  /// backend stays active if the new one fails to start or probe.
+  Future<AgentEndpoint> switchAgent(Host host, AgentBackendId target) async {
+    final session = _session;
+    if (session == null || state.phase != ConnectionPhase.ready) {
+      throw StateError(AppL10n.t.connectionNotReady);
+    }
+    final previousHost = _lastHost;
+    _lastHost = host;
+    final current = _activeEndpoint;
+    if (_activeBackend == target && current != null) return current;
+
+    try {
+      final endpoint = await _backends
+          .of(target)
+          .ensure(
+            session: session,
+            host: host,
+            autoStart: host.autoStartServer,
+            onPhase: (_) {},
+          );
+      _activeBackend = endpoint.backend;
+      _activeEndpoint = endpoint;
+      _lastFailureAt = null;
+      await _agentStore.setLastBackend(host.id, endpoint.backend);
+      state = state.copyWith(phase: ConnectionPhase.ready);
+      return endpoint;
+    } catch (_) {
+      _lastHost = previousHost;
+      rethrow;
+    }
+  }
+
+  /// Keeps the remembered host (including its agent preference) in step with
+  /// edits made in the UI so automatic reconnects use the fresh preference.
+  void updateHost(Host host) {
+    if (_lastHost?.id == host.id || _lastHost == null) {
+      _lastHost = host;
+    }
+  }
+
+  /// Re-ensures the active backend on the existing tunnel. Used for dsh so a
+  /// dead web process is restarted and a new token is fetched without
+  /// dropping the SSH connection or any other host windows.
+  Future<void> refreshActiveAgent() async {
+    final host = _lastHost;
+    final session = _session;
+    final backend = _activeBackend;
+    if (host == null ||
+        session == null ||
+        backend == null ||
+        state.phase != ConnectionPhase.ready) {
+      throw StateError(AppL10n.t.connectionNotReady);
+    }
+    final previous = _activeEndpoint;
+    final endpoint = await _backends
+        .of(backend)
+        .ensure(
+          session: session,
+          host: host,
+          autoStart: host.autoStartServer,
+          onPhase: (_) {},
+        );
+    _activeEndpoint = endpoint;
+    final changed =
+        previous == null ||
+        previous.tokenUrl != endpoint.tokenUrl ||
+        previous.remotePort != endpoint.remotePort ||
+        previous.localPort != endpoint.localPort ||
+        previous.origin != endpoint.origin;
+    if (changed) {
+      state = state.copyWith(phase: ConnectionPhase.ready);
     }
   }
 
@@ -232,6 +364,8 @@ class ConnectionController extends ValueNotifier<ConnectionSnapshot> {
   void _fail(String message, {bool automatic = false, bool stopAuto = false}) {
     if (_manualDisconnect) return;
     _lastFailureAt = _now();
+    _activeBackend = null;
+    _activeEndpoint = null;
     unawaited(_closeSession());
     state = ConnectionSnapshot(phase: ConnectionPhase.failed, message: message);
     if (automatic && !stopAuto) _scheduleAutoReconnect();
@@ -244,6 +378,8 @@ class ConnectionController extends ValueNotifier<ConnectionSnapshot> {
     if (_manualDisconnect || _session != session) return;
     final wasReady = state.phase == ConnectionPhase.ready;
     _session = null;
+    _activeBackend = null;
+    _activeEndpoint = null;
     _keepAliveTimer?.cancel();
     _keepAliveTimer = null;
     await session.close();
@@ -340,6 +476,20 @@ class ConnectionController extends ValueNotifier<ConnectionSnapshot> {
       await session.keepAlive().timeout(keepAliveTimeout);
     } catch (_) {
       await _handleClosed(session);
+      _keepAliveBusy = false;
+      return;
+    }
+    try {
+      // Keep the TinyDesk-owned dsh web process alive too; if it died, a
+      // fresh process and token URL are picked up without dropping SSH.
+      if (session == _session && _activeBackend == AgentBackendId.dsh) {
+        final endpoint = _activeEndpoint;
+        if (endpoint != null && !await DshClient().probe(endpoint.origin)) {
+          await refreshActiveAgent();
+        }
+      }
+    } catch (error) {
+      debugPrint('dsh keepalive failed: $error');
     } finally {
       _keepAliveBusy = false;
     }
@@ -348,6 +498,8 @@ class ConnectionController extends ValueNotifier<ConnectionSnapshot> {
   Future<void> _closeSession() async {
     _keepAliveTimer?.cancel();
     _keepAliveTimer = null;
+    _activeBackend = null;
+    _activeEndpoint = null;
     final session = _session;
     _session = null;
     await session?.close();

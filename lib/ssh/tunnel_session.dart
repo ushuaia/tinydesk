@@ -44,6 +44,25 @@ class TunnelCommandException implements Exception {
   }
 }
 
+/// A host session that can bind extra loopback forwards on demand (used by
+/// agent backends such as DeepSeek Harness). Implemented by the real SSH and
+/// local sessions; test doubles may omit it.
+abstract class AgentForwardSupport {
+  Future<void> openAgentForward({
+    required int localPort,
+    required int remotePort,
+  });
+}
+
+/// Capabilities needed by the OpenCode backend on a real host session.
+abstract class OpencodeHostSupport implements AgentForwardSupport {
+  /// Discovers the port an opencode server is listening on, if any.
+  Future<int?> findOpencodePort();
+
+  /// Starts the host's opencode service through the opencode CLI.
+  Future<void> startOpencodeService();
+}
+
 abstract class TunnelSession {
   Future<ServerStatus> probe(String baseUrl);
 
@@ -186,12 +205,17 @@ class SwappableTunnelSession implements TunnelSession {
   Future<void> close() => current.close();
 }
 
-class SshTunnelSession implements TunnelSession {
-  SshTunnelSession(this._client, this._forward, this._opencode);
+class SshTunnelSession implements TunnelSession, OpencodeHostSupport {
+  SshTunnelSession(this._client, {LocalForward? forward})
+    : _opencode = OpencodeClient(),
+      _forwards = {} {
+    if (forward != null) _forwards[forward.localPort] = forward;
+  }
 
   final SSHClient _client;
-  final LocalForward _forward;
   final OpencodeClient _opencode;
+  final Map<int, LocalForward> _forwards;
+  final Map<int, int> _forwardRemotePorts = {};
 
   /// One SFTP subsystem for the whole tunnel. Concurrent directory loads must
   /// not each open their own (the server allows 10 sessions per connection and
@@ -209,6 +233,38 @@ class SshTunnelSession implements TunnelSession {
 
   @override
   Future<void> startService() => _opencode.startService(_client);
+
+  @override
+  Future<int?> findOpencodePort() => _opencode.detectServerPort(_client);
+
+  @override
+  Future<void> startOpencodeService() => _opencode.startService(_client);
+
+  @override
+  Future<void> openAgentForward({
+    required int localPort,
+    required int remotePort,
+  }) async {
+    if (_forwards.containsKey(localPort)) {
+      if (_forwardRemotePorts[localPort] == remotePort) return;
+      // The service moved to another port (e.g. dsh restarted): replace the
+      // listener so new connections reach the new port.
+      final old = _forwards.remove(localPort);
+      _forwardRemotePorts.remove(localPort);
+      if (old != null) {
+        try {
+          await old.close();
+        } catch (_) {}
+      }
+    }
+    final forward = await PortForwarder().start(
+      _client,
+      localPort: localPort,
+      remotePort: remotePort,
+    );
+    _forwards[localPort] = forward;
+    _forwardRemotePorts[localPort] = remotePort;
+  }
 
   @override
   Future<List<RemoteFile>> listDirectory(String path) async {
@@ -441,12 +497,22 @@ class SshTunnelSession implements TunnelSession {
         await sftp.close();
       } catch (_) {}
     }
-    await _forward.close();
+    final forwards = _forwards.values.toList();
+    _forwards.clear();
+    _forwardRemotePorts.clear();
+    for (final forward in forwards) {
+      try {
+        await forward.close();
+      } catch (_) {}
+    }
     _client.close();
   }
 }
 
-Future<TunnelSession> openSshTunnel(
+/// Opens the raw host transport for SSH connections: authentication + SFTP +
+/// shell only. Agent backends start their own service and bind forwards on
+/// top of this session.
+Future<TunnelSession> openSshHostTunnel(
   Host host,
   String privateKey,
   String? passphrase,
@@ -460,28 +526,41 @@ Future<TunnelSession> openSshTunnel(
     onUnknownHostKey: onUnknownHostKey,
     onHostKeyChanged: onHostKeyChanged,
   );
+  return SshTunnelSession(client);
+}
 
-  final opencode = OpencodeClient();
+/// Convenience opener for the OpenCode backend and compatibility callers.
+Future<TunnelSession> openSshTunnel(
+  Host host,
+  String privateKey,
+  String? passphrase,
+  UnknownHostKeyHandler onUnknownHostKey,
+  HostKeyChangedHandler onHostKeyChanged,
+) async {
+  final session = await openSshHostTunnel(
+    host,
+    privateKey,
+    passphrase,
+    onUnknownHostKey,
+    onHostKeyChanged,
+  );
   try {
-    // Discover the port the opencode HTTP service is listening on.
-    var remotePort = await opencode.detectServerPort(client);
+    final support = session as OpencodeHostSupport;
+    var remotePort = await support.findOpencodePort();
     if (remotePort == null) {
-      // Not serving yet: try starting it, then discover again.
-      await opencode.startService(client);
-      remotePort = await opencode.detectServerPort(client);
+      await support.startOpencodeService();
+      remotePort = await support.findOpencodePort();
     }
     if (remotePort == null) {
       throw ServerUnreachable(AppL10n.t.remoteOpencodeUnreachable);
     }
-
-    final forward = await PortForwarder().start(
-      client,
+    await support.openAgentForward(
       localPort: host.localPort,
       remotePort: remotePort,
     );
-    return SshTunnelSession(client, forward, opencode);
+    return session;
   } catch (error) {
-    client.close();
+    await session.close();
     rethrow;
   }
 }

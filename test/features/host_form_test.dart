@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tinydesk/agent/agent_backend.dart';
 import 'package:tinydesk/data/host.dart';
 import 'package:tinydesk/data/key_generator.dart';
 import 'package:tinydesk/data/private_key_store.dart';
@@ -61,6 +62,21 @@ void main() {
     expect(find.text('10.0.0.2'), findsOneWidget);
     expect(find.text('2022'), findsOneWidget);
     expect(find.text('duan'), findsOneWidget);
+  });
+
+  testWidgets('prefills the agent preference in edit mode', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: HostFormPage(
+          initialHost: buildHost().copyWith(
+            agentPreference: AgentPreference.dsh,
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('Agent backend'), findsOneWidget);
+    expect(find.text('DeepSeek Harness'), findsOneWidget);
   });
 
   testWidgets('generates key and shows public key', (tester) async {

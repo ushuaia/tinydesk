@@ -39,3 +39,38 @@ bool isRestorableUrl(String? url, int port) {
   if (uri.path.startsWith('/auth/connect')) return false;
   return true;
 }
+
+/// Cookies that belong to a DeepSeek Harness origin, excluding OpenCode's
+/// port-named session cookies that share the 127.0.0.1 domain.
+Map<String, String> dshCookiesFrom(Map<String, String> cookies) => {
+  for (final entry in cookies.entries)
+    if (!entry.key.startsWith('opencode_session_') && entry.value.isNotEmpty)
+      entry.key: entry.value,
+};
+
+/// Cookies added or changed between [before] and [after].
+Map<String, String> changedDshCookies(
+  Map<String, String> before,
+  Map<String, String> after,
+) => {
+  for (final entry in after.entries)
+    if (!entry.key.startsWith('opencode_session_') &&
+        entry.value.isNotEmpty &&
+        before[entry.key] != entry.value)
+      entry.key: entry.value,
+};
+
+/// Whether [url] may be restored as this host's DeepSeek Harness page.
+/// Token links only exchange the process token for a cookie and must never be
+/// persisted or replayed.
+bool isRestorableDshUrl(String? url, int port) {
+  if (url == null) return false;
+  final uri = Uri.tryParse(url);
+  if (uri == null) return false;
+  if (uri.host != '127.0.0.1') return false;
+  if (uri.port != port) return false;
+  if (!uri.path.startsWith('/')) return false;
+  if (uri.queryParameters.containsKey('token')) return false;
+  if (uri.path.startsWith('/auth/connect')) return false;
+  return true;
+}
