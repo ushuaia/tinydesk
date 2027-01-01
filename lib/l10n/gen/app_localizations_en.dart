@@ -491,9 +491,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get opencodeUpgrade => 'opencode upgrade';
-
-  @override
   String get continueLabel => 'Continue';
 
   @override
@@ -884,21 +881,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String pairingFailed(String error) {
-    return 'Pairing failed: $error';
-  }
-
-  @override
-  String pairingFailedHttp(String code) {
-    return 'Pairing failed (HTTP $code)';
-  }
-
-  @override
-  String redeemFailed(String error) {
-    return 'Failed to redeem the pairing link: $error';
-  }
-
-  @override
   String parsePairFailed(String output) {
     return 'Could not parse the pairing link: $output';
   }
@@ -907,14 +889,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String parsePairFailedRaw(String output) {
     return 'Could not parse the pairing link: $output';
   }
-
-  @override
-  String pairingNoCookie(String code) {
-    return 'The pairing link returned no session cookie (HTTP $code)';
-  }
-
-  @override
-  String get parseCookieFailed => 'Could not parse the session cookie';
 
   @override
   String createPairFailed(String error) {
@@ -1208,13 +1182,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'The private key could not be read. Please import it again.';
 
   @override
-  String get recovering => 'Recovering the page…';
-
-  @override
-  String get recoveryExhausted =>
-      'Clearing the cache and rebuilding did not bring the page back. Reconnect, or check diagnostics.';
-
-  @override
   String get diagnostics => 'Diagnostics';
 
   @override
@@ -1222,26 +1189,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get openInBrowser => 'Open in system browser';
-
-  @override
-  String get relogin => 'Sign in again';
-
-  @override
-  String get reloginTitle => 'Sign in again?';
-
-  @override
-  String get reloginBody =>
-      'Clears the saved session cookie and starts a new opencode login. Open tabs and projects are kept.';
-
-  @override
-  String get resetWebData => 'Reset web data';
-
-  @override
-  String get resetWebDataTitle => 'Reset web data?';
-
-  @override
-  String get resetWebDataBody =>
-      'Clears the web cache, sign-in state and local tabs/projects. You will need to sign in again. Server-side sessions are not affected.';
 
   @override
   String get diagTitle => 'Connection diagnostics';
@@ -1262,13 +1209,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get diagState => 'Page state';
 
   @override
-  String get diagRecovery => 'Recovery level';
-
-  @override
   String get diagEvents => 'Recent events';
-
-  @override
-  String get pairingLinkExpired => 'The sign-in link expired — tap retry';
 
   @override
   String get exportDiagnostics => 'Export diagnostics';

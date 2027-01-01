@@ -61,7 +61,7 @@ Future<void> main() async {
       '   link: ${pairUrl.replaceFirst(RegExp(r'/auth/connect/\S+'), '/auth/connect/<redacted>')}',
     );
 
-    stdout.writeln('5. Redeeming the link (expects a session cookie)...');
+    stdout.writeln('5. Redeeming the pairing link...');
     final http = HttpClient();
     final request = await http.getUrl(Uri.parse(pairUrl));
     request.followRedirects = false;

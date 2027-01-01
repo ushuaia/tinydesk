@@ -261,7 +261,6 @@
       }
     }
   },
-  "opencodeUpgrade": "opencode upgrade",
   "continueLabel": "Continue",
   "quickStartHostsHint": "This Machine: on macOS no SSH is needed — tap the This Machine card and the opencode service is discovered and started automatically.\nRemote host: tap Add host, fill in the SSH address, port, username and key, save, then tap the card to connect.",
   "preparing": "Preparing",
@@ -537,30 +536,6 @@
       }
     }
   },
-  "pairingFailed": "Pairing failed: {error}",
-  "@pairingFailed": {
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
-  },
-  "pairingFailedHttp": "Pairing failed (HTTP {code})",
-  "@pairingFailedHttp": {
-    "placeholders": {
-      "code": {
-        "type": "String"
-      }
-    }
-  },
-  "redeemFailed": "Failed to redeem the pairing link: {error}",
-  "@redeemFailed": {
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
-  },
   "parsePairFailed": "Could not parse the pairing link: {output}",
   "@parsePairFailed": {
     "placeholders": {
@@ -577,15 +552,6 @@
       }
     }
   },
-  "pairingNoCookie": "The pairing link returned no session cookie (HTTP {code})",
-  "@pairingNoCookie": {
-    "placeholders": {
-      "code": {
-        "type": "String"
-      }
-    }
-  },
-  "parseCookieFailed": "Could not parse the session cookie",
   "createPairFailed": "Failed to create the pairing link: {error}",
   "@createPairFailed": {
     "placeholders": {
@@ -755,26 +721,16 @@
   "sshServerClosed": "The server closed the SSH connection — it may be rate-limiting this device. Please try again in a few minutes.",
   "sshAuthAborted": "The server aborted authentication — it may be rate-limiting this device. Please try again in a few minutes.",
   "sshKeyInvalid": "The private key could not be read. Please import it again.",
-  "recovering": "Recovering the page…",
-  "recoveryExhausted": "Clearing the cache and rebuilding did not bring the page back. Reconnect, or check diagnostics.",
   "diagnostics": "Diagnostics",
   "copyDiagnostics": "Copy diagnostics",
   "openInBrowser": "Open in system browser",
-  "relogin": "Sign in again",
-  "reloginTitle": "Sign in again?",
-  "reloginBody": "Clears the saved session cookie and starts a new opencode login. Open tabs and projects are kept.",
-  "resetWebData": "Reset web data",
-  "resetWebDataTitle": "Reset web data?",
-  "resetWebDataBody": "Clears the web cache, sign-in state and local tabs/projects. You will need to sign in again. Server-side sessions are not affected.",
   "diagTitle": "Connection diagnostics",
   "diagHost": "Host",
   "diagOrigin": "Origin",
   "diagVersion": "opencode version",
   "diagBuild": "Front-end build",
   "diagState": "Page state",
-  "diagRecovery": "Recovery level",
   "diagEvents": "Recent events",
-  "pairingLinkExpired": "The sign-in link expired — tap retry",
   "exportDiagnostics": "Export diagnostics",
   "exportDiagnosticsSubtitle": "Save the recent app log for troubleshooting",
   "exportDiagnosticsEmpty": "No diagnostics recorded yet",

@@ -89,11 +89,9 @@ const workspaceImeGuardScript = r'''
 })();
 ''';
 
-/// Reports two things:
-/// 1. the single-use pairing error page, and
-/// 2. a mid-session session expiry: a `/api/...` 401 *after* the page has
-///    already seen a successful `/api` response. That distinction keeps
-///    startup/pairing 401s from being mistaken for an expired login.
+/// Reports a mid-session login expiry: a `/api/...` 401 after the page has
+/// already seen a successful `/api` response. Startup/unauthenticated 401s
+/// are ignored because the Dart auth probe handles initial pairing.
 const workspacePageHealthScript = r'''
     (function(){
       if (window.__tdHealthInstalled) return;
@@ -104,24 +102,6 @@ const workspacePageHealthScript = r'''
           TinyDeskPage.postMessage(JSON.stringify({state: state, href: location.href}));
         } catch (e) {}
       }
-
-      function checkPage() {
-        try {
-          var path = location.pathname || '';
-          if (path.indexOf('/auth/connect') === 0) {
-            var text = (document.body && document.body.innerText || '')
-              .replace(/\s+/g, ' ');
-            if (/expired or already used/i.test(text)) post('pairerror');
-            return;
-          }
-          var body = document.body;
-          if (body && (body.innerText || '').replace(/\s+/g, '').length > 0) {
-            post('ok');
-          }
-        } catch (e) {}
-      }
-      setTimeout(checkPage, 1500);
-      setInterval(checkPage, 5000);
 
       var sawApiOk = false;
       var reportedExpired = false;

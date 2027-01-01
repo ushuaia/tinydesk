@@ -11,7 +11,6 @@ import '../data/host.dart';
 import '../data/remote_file.dart';
 import '../opencode/opencode_client.dart';
 import '../data/shell_session.dart';
-import '../opencode/opencode_errors.dart';
 import 'async_cache.dart';
 import 'atomic_write.dart';
 import 'port_forward.dart';
@@ -206,11 +205,9 @@ class SwappableTunnelSession implements TunnelSession {
 }
 
 class SshTunnelSession implements TunnelSession, OpencodeHostSupport {
-  SshTunnelSession(this._client, {LocalForward? forward})
+  SshTunnelSession(this._client)
     : _opencode = OpencodeClient(),
-      _forwards = {} {
-    if (forward != null) _forwards[forward.localPort] = forward;
-  }
+      _forwards = {};
 
   final SSHClient _client;
   final OpencodeClient _opencode;
@@ -527,40 +524,4 @@ Future<TunnelSession> openSshHostTunnel(
     onHostKeyChanged: onHostKeyChanged,
   );
   return SshTunnelSession(client);
-}
-
-/// Convenience opener for the OpenCode backend and compatibility callers.
-Future<TunnelSession> openSshTunnel(
-  Host host,
-  String privateKey,
-  String? passphrase,
-  UnknownHostKeyHandler onUnknownHostKey,
-  HostKeyChangedHandler onHostKeyChanged,
-) async {
-  final session = await openSshHostTunnel(
-    host,
-    privateKey,
-    passphrase,
-    onUnknownHostKey,
-    onHostKeyChanged,
-  );
-  try {
-    final support = session as OpencodeHostSupport;
-    var remotePort = await support.findOpencodePort();
-    if (remotePort == null) {
-      await support.startOpencodeService();
-      remotePort = await support.findOpencodePort();
-    }
-    if (remotePort == null) {
-      throw ServerUnreachable(AppL10n.t.remoteOpencodeUnreachable);
-    }
-    await support.openAgentForward(
-      localPort: host.localPort,
-      remotePort: remotePort,
-    );
-    return session;
-  } catch (error) {
-    await session.close();
-    rethrow;
-  }
 }

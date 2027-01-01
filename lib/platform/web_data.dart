@@ -43,17 +43,18 @@ class WebData {
     } catch (_) {}
   }
 
-  /// The session cookie that authenticates [localPort]'s opencode server,
-  /// read live from the WebView store. This is the single source of truth
-  /// for native HTTP features (project roots, favorite sync).
+  /// The legacy session cookie that authenticates [localPort]'s older
+  /// opencode server, read live from the WebView store. opencode 2.7+ uses
+  /// a token instead (see OpencodeAuthStore); this remains the fallback for
+  /// native HTTP features (project roots, favorite sync).
   Future<MapEntry<String, String>?> sessionCookie(int localPort) async {
     final cookies = await sessionCookies('http://127.0.0.1:$localPort/');
     return pickSessionCookie(cookies, localPort);
   }
 
   /// Reads the cookies the embedded WebView currently holds for [url].
-  /// Used after the in-WebView pairing login to hand the session cookie to
-  /// the native HTTP client (file browser roots, favorite sync).
+  /// Used for legacy cookie authentication fallback and DeepSeek Harness
+  /// cookie exchange/cleanup.
   Future<Map<String, String>> sessionCookies(String url) async {
     try {
       final list = await _channel.invokeListMethod<dynamic>(

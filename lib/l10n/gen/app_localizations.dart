@@ -950,12 +950,6 @@ abstract class AppLocalizations {
   /// **'Upgrade failed: {error}'**
   String upgradeFailed(String error);
 
-  /// No description provided for @opencodeUpgrade.
-  ///
-  /// In en, this message translates to:
-  /// **'opencode upgrade'**
-  String get opencodeUpgrade;
-
   /// No description provided for @continueLabel.
   ///
   /// In en, this message translates to:
@@ -1616,24 +1610,6 @@ abstract class AppLocalizations {
   /// **'Local port {port} is busy — pick another'**
   String localPortBusy(String port);
 
-  /// No description provided for @pairingFailed.
-  ///
-  /// In en, this message translates to:
-  /// **'Pairing failed: {error}'**
-  String pairingFailed(String error);
-
-  /// No description provided for @pairingFailedHttp.
-  ///
-  /// In en, this message translates to:
-  /// **'Pairing failed (HTTP {code})'**
-  String pairingFailedHttp(String code);
-
-  /// No description provided for @redeemFailed.
-  ///
-  /// In en, this message translates to:
-  /// **'Failed to redeem the pairing link: {error}'**
-  String redeemFailed(String error);
-
   /// No description provided for @parsePairFailed.
   ///
   /// In en, this message translates to:
@@ -1645,18 +1621,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Could not parse the pairing link: {output}'**
   String parsePairFailedRaw(String output);
-
-  /// No description provided for @pairingNoCookie.
-  ///
-  /// In en, this message translates to:
-  /// **'The pairing link returned no session cookie (HTTP {code})'**
-  String pairingNoCookie(String code);
-
-  /// No description provided for @parseCookieFailed.
-  ///
-  /// In en, this message translates to:
-  /// **'Could not parse the session cookie'**
-  String get parseCookieFailed;
 
   /// No description provided for @createPairFailed.
   ///
@@ -2150,18 +2114,6 @@ abstract class AppLocalizations {
   /// **'The private key could not be read. Please import it again.'**
   String get sshKeyInvalid;
 
-  /// No description provided for @recovering.
-  ///
-  /// In en, this message translates to:
-  /// **'Recovering the page…'**
-  String get recovering;
-
-  /// No description provided for @recoveryExhausted.
-  ///
-  /// In en, this message translates to:
-  /// **'Clearing the cache and rebuilding did not bring the page back. Reconnect, or check diagnostics.'**
-  String get recoveryExhausted;
-
   /// No description provided for @diagnostics.
   ///
   /// In en, this message translates to:
@@ -2179,42 +2131,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Open in system browser'**
   String get openInBrowser;
-
-  /// No description provided for @relogin.
-  ///
-  /// In en, this message translates to:
-  /// **'Sign in again'**
-  String get relogin;
-
-  /// No description provided for @reloginTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Sign in again?'**
-  String get reloginTitle;
-
-  /// No description provided for @reloginBody.
-  ///
-  /// In en, this message translates to:
-  /// **'Clears the saved session cookie and starts a new opencode login. Open tabs and projects are kept.'**
-  String get reloginBody;
-
-  /// No description provided for @resetWebData.
-  ///
-  /// In en, this message translates to:
-  /// **'Reset web data'**
-  String get resetWebData;
-
-  /// No description provided for @resetWebDataTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Reset web data?'**
-  String get resetWebDataTitle;
-
-  /// No description provided for @resetWebDataBody.
-  ///
-  /// In en, this message translates to:
-  /// **'Clears the web cache, sign-in state and local tabs/projects. You will need to sign in again. Server-side sessions are not affected.'**
-  String get resetWebDataBody;
 
   /// No description provided for @diagTitle.
   ///
@@ -2252,23 +2168,11 @@ abstract class AppLocalizations {
   /// **'Page state'**
   String get diagState;
 
-  /// No description provided for @diagRecovery.
-  ///
-  /// In en, this message translates to:
-  /// **'Recovery level'**
-  String get diagRecovery;
-
   /// No description provided for @diagEvents.
   ///
   /// In en, this message translates to:
   /// **'Recent events'**
   String get diagEvents;
-
-  /// No description provided for @pairingLinkExpired.
-  ///
-  /// In en, this message translates to:
-  /// **'The sign-in link expired — tap retry'**
-  String get pairingLinkExpired;
 
   /// No description provided for @exportDiagnostics.
   ///

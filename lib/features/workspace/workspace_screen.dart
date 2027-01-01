@@ -1076,9 +1076,8 @@ class _HostWorkspaceViewState extends State<_HostWorkspaceView> {
     await _exchangeDshToken(page, endpoint, returnUrl: returnUrl);
   }
 
-  /// A web-page failure (bad load, or an already-used pairing link) is
-  /// handled with one action: run the entry flow again once. The entry flow
-  /// re-checks the front-end build, the session cookie and pairs if needed.
+  /// The page saw a mid-session `/api` 401 after a previously successful
+  /// request: the stored cookie/token expired, so re-authenticate once.
   void _onPageHealth(_AgentPage page, String raw) {
     if (raw.isEmpty) return;
     var state = raw;
@@ -1088,29 +1087,17 @@ class _HostWorkspaceViewState extends State<_HostWorkspaceView> {
         state = decoded['state'] as String;
       }
     } catch (_) {}
-    if (state == 'ok') {
-      if (page.auth == _WorkspaceAuth.verified) {
-        page.pageState = 'rendered';
-        page.webRetries = 0;
+    if (state != 'unauthorized') return;
+    page.pageState = 'unauthorized';
+    _logEvent(page, 'health:unauthorized (session expired)');
+    if (page.backend == AgentBackendId.opencode) {
+      if (page.auth == _WorkspaceAuth.verified &&
+          page.opencodeBusyFlow != page.opencodeFlow) {
+        unawaited(_reauthOpencode(page));
       }
-      return;
+    } else {
+      unawaited(_webFailed(page, 'session expired'));
     }
-    if (state == 'unauthorized') {
-      page.pageState = 'unauthorized';
-      _logEvent(page, 'health:unauthorized (session expired)');
-      if (page.backend == AgentBackendId.opencode) {
-        if (page.auth == _WorkspaceAuth.verified &&
-            page.opencodeBusyFlow != page.opencodeFlow) {
-          unawaited(_reauthOpencode(page));
-        }
-      } else {
-        unawaited(_webFailed(page, 'session expired'));
-      }
-      return;
-    }
-    if (state != 'pairerror') return;
-    page.pageState = 'pairerror';
-    _logEvent(page, 'health:pairerror');
   }
 
   /// Exactly one automatic re-run of the entry flow. A single-use pairing
@@ -1277,9 +1264,15 @@ class _HostWorkspaceViewState extends State<_HostWorkspaceView> {
         const Duration(seconds: 10),
       );
       final body = await response.transform(utf8.decoder).join();
-      final match = RegExp(r'/_assets/index-([A-Za-z0-9_-]+)\.js')
+      // opencode 2.7+: boot.js?v=<build> (and a page JSON "build" field).
+      final modern =
+          RegExp(r'boot\.js\?v=([A-Za-z0-9_-]+)').firstMatch(body) ??
+          RegExp(r'"build"\s*:\s*"([A-Za-z0-9_-]+)"').firstMatch(body);
+      if (modern != null) return modern.group(1);
+      // opencode 2.6 and earlier: /_assets/index-<hash>.js
+      final legacy = RegExp(r'/_assets/index-([A-Za-z0-9_-]+)\.js')
           .firstMatch(body);
-      return match?.group(1);
+      return legacy?.group(1);
     } catch (_) {
       // Network hiccups should not block entering the workspace.
       return null;
