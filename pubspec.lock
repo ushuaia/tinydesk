@@ -776,12 +776,11 @@ packages:
     source: hosted
     version: "2.15.1"
   webview_flutter_wkwebview:
-    dependency: transitive
+    dependency: "direct main"
     description:
-      name: webview_flutter_wkwebview
-      sha256: acac45e0a8d7beb1d0805521f44842f406c46eb5a69410f53d935e3c62138afc
-      url: "https://pub.dev"
-    source: hosted
+      path: "third_party/webview_flutter/webview_flutter_wkwebview"
+      relative: true
+    source: path
     version: "3.27.2"
   win32:
     dependency: transitive
@@ -824,4 +823,4 @@ packages:
     version: "0.0.6"
 sdks:
   dart: ">=3.13.5 <4.0.0"
-  flutter: ">=3.47.0"
+  flutter: ">=3.44.0"

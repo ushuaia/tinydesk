@@ -13,4 +13,13 @@ void main() {
     expect(workspaceWideLayoutScript, contains('oc-wide-layout'));
     expect(workspaceWideLayoutScript, contains('scroll-view__viewport'));
   });
+
+  test('document-start script patches opencode 2.7 wasm width table', () {
+    expect(workspaceWideLayoutWasmPatchScript, contains('compileStreaming'));
+    expect(workspaceWideLayoutWasmPatchScript, contains('0x43dc0000'));
+    expect(workspaceWideLayoutWasmPatchScript, contains('0x442e0000'));
+    expect(workspaceWideLayoutWasmPatchScript, contains('0x446e0000'));
+    expect(workspaceWideLayoutWasmPatchScript, contains('0x47c35000'));
+    expect(workspaceWideLayoutWasmPatchScript, contains('app_bg.wasm'));
+  });
 }

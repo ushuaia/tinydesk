@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'package:webview_flutter/webview_flutter.dart';
+import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
 
 import '../../core/app_language.dart';
 import '../../session/app_session_manager.dart';
@@ -629,8 +630,19 @@ class _HostWorkspaceViewState extends State<_HostWorkspaceView> {
     });
   }
 
-  void _ensureWebView(_AgentPage page) {
-    page.webView ??= _createWebView(page);
+  Future<void> _ensureWebView(_AgentPage page) async {
+    if (page.webView != null) return;
+    final controller = _createWebView(page);
+    page.webView = controller;
+    if (page.backend == AgentBackendId.opencode &&
+        defaultTargetPlatform == TargetPlatform.macOS) {
+      final platform = controller.platform;
+      if (platform is WebKitWebViewController) {
+        await platform.addDocumentStartUserScript(
+          workspaceWideLayoutWasmPatchScript,
+        );
+      }
+    }
   }
 
   /// Builds a fresh controller. Rebuilding is the documented last automatic
@@ -705,7 +717,7 @@ class _HostWorkspaceViewState extends State<_HostWorkspaceView> {
   /// Single entry point for showing this backend's web UI.
   Future<void> _enterWorkspace(_AgentPage page, {bool isRetry = false}) async {
     _autoBlurKeyboard = await _settings.autoBlurKeyboard();
-    _ensureWebView(page);
+    await _ensureWebView(page);
     if (!mounted) return;
     setState(() {
       page.auth = _WorkspaceAuth.checking;

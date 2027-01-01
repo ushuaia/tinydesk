@@ -158,12 +158,151 @@ const workspacePageHealthScript = r'''
     })();
 ''';
 
+/// Injected at document start on macOS so opencode 2.7's Rune canvas UI lays
+/// its session timeline out across the full window width.
+///
+/// opencode 2.7 compiles its timeline widths into app_bg.wasm as a small
+/// constant table (Focused 440, Comfortable 696, Wide 952, inner width after
+/// the 24px sides). We patch the Wide entry to a value larger than any screen
+/// before the wasm is compiled, and select opencode's "wide" setting. The
+/// scripts below stay as the fallback when a future build changes the table
+/// (opencode then keeps its normal 1000px Wide layout instead of breaking).
+const workspaceWideLayoutWasmPatchScript = r'''
+(function () {
+  if (window.__tdWideLayoutWasmPatch) return;
+  window.__tdWideLayoutWasmPatch = true;
+
+  try {
+    var settingsKey = 'opencode.global.dat:settings.v3';
+    var raw = localStorage.getItem(settingsKey);
+    var settings = raw ? JSON.parse(raw) : {};
+    if (settings && typeof settings === 'object') {
+      if (!settings.general || typeof settings.general !== 'object') {
+        settings.general = {};
+      }
+      if (settings.general.timelineWidth !== 'wide') {
+        settings.general.timelineWidth = 'wide';
+        localStorage.setItem(settingsKey, JSON.stringify(settings));
+      }
+    }
+  } catch (e) {}
+
+  // Little-endian f32 values: 440.0, 696.0, 952.0 (Focused/Comfortable/Wide).
+  var WIDE_0 = 0x43dc0000;
+  var WIDE_1 = 0x442e0000;
+  var WIDE_2 = 0x446e0000;
+  var FULL_WIDTH = 0x47c35000; // 100000.0f
+
+  function patchBytes(bytes) {
+    if (!bytes || bytes.byteLength < 12) return false;
+    if ((bytes.byteOffset % 4) === 0) {
+      var words = new Uint32Array(
+        bytes.buffer,
+        bytes.byteOffset,
+        Math.floor(bytes.byteLength / 4)
+      );
+      for (var i = 0; i + 2 < words.length; i++) {
+        if (words[i] === WIDE_0 && words[i + 1] === WIDE_1 && words[i + 2] === WIDE_2) {
+          words[i + 2] = FULL_WIDTH;
+          return true;
+        }
+      }
+    }
+    // Unaligned fallback: byte scan for the same table.
+    for (var j = 0; j + 12 <= bytes.byteLength; j++) {
+      if (bytes[j] === 0x00 && bytes[j + 1] === 0x00 && bytes[j + 2] === 0xdc && bytes[j + 3] === 0x43 &&
+          bytes[j + 4] === 0x00 && bytes[j + 5] === 0x00 && bytes[j + 6] === 0x2e && bytes[j + 7] === 0x44 &&
+          bytes[j + 8] === 0x00 && bytes[j + 9] === 0x00 && bytes[j + 10] === 0x6e && bytes[j + 11] === 0x44) {
+        bytes[j + 8] = 0x00;
+        bytes[j + 9] = 0x50;
+        bytes[j + 10] = 0xc3;
+        bytes[j + 11] = 0x47;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function patchBufferSource(source) {
+    if (!source) return source;
+    if (typeof WebAssembly !== 'undefined' && source instanceof WebAssembly.Module) return source;
+    if (typeof Response !== 'undefined' && source instanceof Response) return source;
+    var bytes = null;
+    if (source instanceof ArrayBuffer) {
+      bytes = new Uint8Array(source);
+    } else if (ArrayBuffer.isView(source)) {
+      bytes = new Uint8Array(source.buffer, source.byteOffset, source.byteLength);
+    }
+    if (!bytes) return source;
+    var copy = new Uint8Array(bytes.byteLength);
+    copy.set(bytes);
+    return patchBytes(copy) ? copy : source;
+  }
+
+  function patchResponse(response) {
+    if (!response || typeof response.arrayBuffer !== 'function' || !response.ok) {
+      return response;
+    }
+    var url = String(response.url || '');
+    if (url && url.indexOf('app_bg.wasm') === -1) return response;
+    return response.arrayBuffer().then(function (buffer) {
+      var bytes = new Uint8Array(buffer);
+      patchBytes(bytes);
+      var headers = new Headers(response.headers);
+      if (bytes[0] === 0x00 && bytes[1] === 0x61 && bytes[2] === 0x73 && bytes[3] === 0x6d) {
+        headers.set('Content-Type', 'application/wasm');
+      }
+      return new Response(bytes, {
+        status: response.status,
+        statusText: response.statusText,
+        headers: headers
+      });
+    });
+  }
+
+  function patchStreamingSource(source) {
+    if (source && typeof source.then === 'function') {
+      return source.then(patchResponse);
+    }
+    return patchResponse(source);
+  }
+
+  function wrapStreaming(name) {
+    var original = WebAssembly[name];
+    if (typeof original !== 'function') return;
+    WebAssembly[name] = function (source) {
+      var args = Array.prototype.slice.call(arguments);
+      args[0] = patchStreamingSource(source);
+      return original.apply(this, args);
+    };
+  }
+
+  function wrapBuffer(name) {
+    var original = WebAssembly[name];
+    if (typeof original !== 'function') return;
+    WebAssembly[name] = function (source) {
+      var args = Array.prototype.slice.call(arguments);
+      args[0] = patchBufferSource(source);
+      return original.apply(this, args);
+    };
+  }
+
+  try {
+    wrapStreaming('compileStreaming');
+    wrapStreaming('instantiateStreaming');
+    wrapBuffer('compile');
+    wrapBuffer('instantiate');
+  } catch (e) {}
+})();
+''';
+
 /// Desktop windows are wide enough that the web UI's centered max-width
 /// layout wastes space. Mobile keeps its own layout.
 ///
 /// opencode 2.6 (DOM UI): inject CSS overriding the centered max-width grid.
-/// opencode 2.7+ (Rune canvas UI): CSS cannot reach the canvas layout, so use
-/// opencode's own widest Timeline width setting ("wide") and reload once.
+/// opencode 2.7+ (Rune canvas UI): CSS cannot reach the canvas layout; use
+/// opencode's own "wide" Timeline width setting (the document-start wasm
+/// patch above widens that setting to the full pane).
 const workspaceWideLayoutScript = r'''
 (function () {
   try {
