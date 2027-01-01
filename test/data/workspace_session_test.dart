@@ -42,6 +42,31 @@ void main() {
       );
     });
 
+    test('rejects opencode 2.7 pairing hash and token URLs', () {
+      expect(
+        isRestorableUrl('http://127.0.0.1:49377/#pair=abc_DEF', 49377),
+        isFalse,
+      );
+      expect(
+        isRestorableUrl('http://127.0.0.1:49377/#token=abc', 49377),
+        isFalse,
+      );
+      expect(
+        isRestorableUrl('http://127.0.0.1:49377/?token=abc', 49377),
+        isFalse,
+      );
+      expect(
+        isOpencodeLoginUrl(
+          Uri.parse('http://127.0.0.1:49377/#pair=abc_DEF'),
+        ),
+        isTrue,
+      );
+      expect(
+        isOpencodeLoginUrl(Uri.parse('http://127.0.0.1:49377/session/1')),
+        isFalse,
+      );
+    });
+
     test('rejects other hosts or origins', () {
       expect(isRestorableUrl('http://127.0.0.1:49376/', 49377), isFalse);
       expect(isRestorableUrl('http://example.com/', 49377), isFalse);

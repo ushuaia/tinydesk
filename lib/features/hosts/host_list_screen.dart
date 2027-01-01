@@ -16,6 +16,7 @@ import '../../agent/agent_cookie_tracker.dart';
 import '../../data/port_allocator.dart';
 import '../../data/private_key_store.dart';
 import '../../data/workspace_state_store.dart';
+import '../../opencode/opencode_auth_store.dart';
 import '../../data/favorite_store.dart';
 import '../../platform/web_data.dart';
 import '../settings/settings_page.dart';
@@ -225,6 +226,7 @@ class _HostListScreenState extends State<HostListScreen> {
     }
     await WorkspaceStateStore().clearDshCookieNames(host.id);
     AgentCookieTracker.forget(host.id);
+    OpencodeAuthStore.forget(host.id);
     if (mounted) _reload();
   }
 

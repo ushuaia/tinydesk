@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import '../core/app_language.dart';
+
 import 'dart:io';
 
 import 'package:dartssh2/dartssh2.dart';
@@ -9,8 +10,8 @@ import 'opencode_cli.dart';
 import 'opencode_errors.dart';
 
 String? parsePairUrl(String output) {
-  final match =
-      RegExp(r'https?://[^\s]+/auth/connect/[^\s]+').firstMatch(output);
+  final match = RegExp(r'https?://[^\s]+/auth/connect/[^\s]+')
+      .firstMatch(output);
   return match?.group(0);
 }
 
@@ -26,11 +27,12 @@ class RemoteProject {
 class OpencodeClient {
   Future<ServerStatus> probe(String baseUrl) async {
     final uri = Uri.parse('$baseUrl/api/info');
-    final client = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 5);
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
     try {
       final request = await client.getUrl(uri);
-      final response = await request.close().timeout(const Duration(seconds: 10));
+      final response = await request.close().timeout(
+        const Duration(seconds: 10),
+      );
       await response.drain<void>();
       return (response.statusCode == 200 || response.statusCode == 401)
           ? ServerStatus.online
@@ -48,18 +50,25 @@ class OpencodeClient {
     String baseUrl, {
     String? cookieName,
     String? cookieValue,
+    String? authToken,
   }) async {
-    final client = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 5);
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
     try {
       final request = await client.getUrl(Uri.parse('$baseUrl/api/project'));
-      if (cookieName != null && cookieValue != null) {
+      if (authToken != null && authToken.isNotEmpty) {
+        request.headers.set(
+          HttpHeaders.authorizationHeader,
+          'Basic ${base64Encode(utf8.encode('opencode:$authToken'))}',
+        );
+      } else if (cookieName != null && cookieValue != null) {
         request.headers.set(
           HttpHeaders.cookieHeader,
           '$cookieName=$cookieValue',
         );
       }
-      final response = await request.close().timeout(const Duration(seconds: 10));
+      final response = await request.close().timeout(
+        const Duration(seconds: 10),
+      );
       if (response.statusCode != 200) {
         await response.drain<void>();
         return const [];
@@ -109,7 +118,10 @@ class OpencodeClient {
     } on OpencodeError {
       rethrow;
     } catch (error) {
-      throw PairingFailed(AppL10n.t.createPairFailed(error.toString()), cause: error);
+      throw PairingFailed(
+        AppL10n.t.createPairFailed(error.toString()),
+        cause: error,
+      );
     }
   }
 
@@ -132,9 +144,9 @@ class OpencodeClient {
   ///     (a 200 or 401 response marks a live opencode server).
   Future<int?> detectServerPort(SSHClient client) async {
     try {
-      final output = utf8.decode(await client.run(
-        'ss -ltnp 2>/dev/null | grep -i opencode || true',
-      ));
+      final output = utf8.decode(
+        await client.run('ss -ltnp 2>/dev/null | grep -i opencode || true'),
+      );
       for (final line in output.split('\n')) {
         final match = RegExp(r'(\d{4,5})').firstMatch(line);
         if (match != null) {
@@ -145,7 +157,8 @@ class OpencodeClient {
     } catch (_) {}
 
     for (final port in const [49374, 4096, 3000, 8080, 19001]) {
-      final cmd = 'curl -s -o /dev/null -w "%{http_code}" -m 2 '
+      final cmd =
+          'curl -s -o /dev/null -w "%{http_code}" -m 2 '
           'http://127.0.0.1:$port/api/info 2>/dev/null';
       try {
         final output = utf8.decode(await client.run(cmd));
@@ -160,15 +173,19 @@ class OpencodeClient {
     final cli = await _resolveCli(client);
     try {
       await client.run(cli.command('service start'));
-      final status =
-          utf8.decode(await client.run(cli.command('service status')));
+      final status = utf8.decode(
+        await client.run(cli.command('service status')),
+      );
       if (!status.contains('http://')) {
         throw ServiceStartFailed(AppL10n.t.serviceStartFailedStatus(status));
       }
     } on OpencodeError {
       rethrow;
     } catch (error) {
-      throw ServiceStartFailed(AppL10n.t.serviceStartFailed(error.toString()), cause: error);
+      throw ServiceStartFailed(
+        AppL10n.t.serviceStartFailed(error.toString()),
+        cause: error,
+      );
     }
   }
 }

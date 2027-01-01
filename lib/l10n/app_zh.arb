@@ -440,5 +440,9 @@
   "agentNotInstalled": "未安装",
   "agentOpencodeUpgrade": "升级 OpenCode…",
   "agentFormLabel": "Agent 后端",
-  "diagBackend": "Agent 后端"
+  "diagBackend": "Agent 后端",
+  "agentDshUpgrade": "升级 DeepSeek Harness…",
+  "dshParseVersionFailed": "无法解析 DeepSeek Harness 版本输出",
+  "dshVersionReadFailed": "无法读取 DeepSeek Harness 版本：{error}",
+  "dshUpgradeDone": "升级完成。已尝试重启 DeepSeek Harness 服务。"
 }

@@ -1438,4 +1438,18 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get diagBackend => 'Agent 后端';
+
+  @override
+  String get agentDshUpgrade => '升级 DeepSeek Harness…';
+
+  @override
+  String get dshParseVersionFailed => '无法解析 DeepSeek Harness 版本输出';
+
+  @override
+  String dshVersionReadFailed(String error) {
+    return '无法读取 DeepSeek Harness 版本：$error';
+  }
+
+  @override
+  String get dshUpgradeDone => '升级完成。已尝试重启 DeepSeek Harness 服务。';
 }

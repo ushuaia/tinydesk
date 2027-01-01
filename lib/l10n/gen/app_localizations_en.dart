@@ -1501,4 +1501,20 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get diagBackend => 'Agent backend';
+
+  @override
+  String get agentDshUpgrade => 'Upgrade DeepSeek Harness…';
+
+  @override
+  String get dshParseVersionFailed =>
+      'Could not parse the DeepSeek Harness version output';
+
+  @override
+  String dshVersionReadFailed(String error) {
+    return 'Failed to read the DeepSeek Harness version: $error';
+  }
+
+  @override
+  String get dshUpgradeDone =>
+      'Upgrade finished. Restarting DeepSeek Harness was attempted.';
 }

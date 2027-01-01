@@ -14,12 +14,21 @@ class DshCli {
   final String executable;
   final String? loginShell;
 
-  String command(String arguments) {
-    final direct = '${shellQuote(executable)} $arguments';
+  String shellCommand(String direct) {
     final shell = loginShell;
     if (shell == null) return direct;
     return '$shell -lc ${shellQuote(direct)}';
   }
+
+  /// Runs an arbitrary command through the login shell so npm/pnpm/bun tools
+  /// are on PATH even when the SSH exec environment is minimal.
+  String loginShellCommand(String direct) {
+    final shell = loginShell ?? 'sh';
+    return '$shell -lc ${shellQuote(direct)}';
+  }
+
+  String command(String arguments) =>
+      shellCommand('${shellQuote(executable)} $arguments');
 }
 
 const _loginShells = ['bash', 'zsh', 'sh'];

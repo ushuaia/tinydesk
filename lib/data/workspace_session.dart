@@ -27,7 +27,22 @@ MapEntry<String, String>? pickSessionCookie(
   return null;
 }
 
-/// Whether [url] may be restored as this host's page. The pairing link is
+/// Whether [uri] is part of an opencode login/pairing handoff (one-time
+/// pairing path, `?token=`, or the newer `#pair=`/`#token=` hash).
+bool isOpencodeLoginUrl(Uri uri) {
+  if (uri.path.startsWith('/auth/connect')) return true;
+  if (uri.queryParameters.containsKey('token') ||
+      uri.queryParameters.containsKey('pair')) {
+    return true;
+  }
+  final fragment = uri.fragment;
+  if (fragment.isEmpty) return false;
+  if (fragment == 'pair' || fragment == 'token') return true;
+  final params = Uri.splitQueryString(fragment);
+  return params.containsKey('pair') || params.containsKey('token');
+}
+
+/// Whether [url] may be restored as this host's page. Pairing/login links are
 /// one-time and must never be persisted or replayed.
 bool isRestorableUrl(String? url, int port) {
   if (url == null) return false;
@@ -36,7 +51,7 @@ bool isRestorableUrl(String? url, int port) {
   if (uri.host != '127.0.0.1') return false;
   if (uri.port != port) return false;
   if (!uri.path.startsWith('/')) return false;
-  if (uri.path.startsWith('/auth/connect')) return false;
+  if (isOpencodeLoginUrl(uri)) return false;
   return true;
 }
 

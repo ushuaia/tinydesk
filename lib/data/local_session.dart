@@ -331,10 +331,19 @@ class LocalSession implements TunnelSession, OpencodeHostSupport {
 
   @override
   Future<String> runCommand(String command) async {
+    // Package-manager upgrades can take a few minutes; ordinary host
+    // commands stay on the short timeout so a stuck command fails quickly.
+    final longRunning =
+        command.contains('npm install') ||
+        command.contains('pnpm add') ||
+        command.contains('bun add') ||
+        (command.contains('opencode') && command.contains('upgrade'));
     final result = await Process.run('/bin/sh', [
       '-c',
       command,
-    ]).timeout(const Duration(seconds: 15));
+    ]).timeout(
+      longRunning ? const Duration(minutes: 5) : const Duration(seconds: 15),
+    );
     if (result.exitCode != 0) {
       throw TunnelCommandException(
         command,

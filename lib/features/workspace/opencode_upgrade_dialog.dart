@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 
 import '../../core/app_language.dart';
+import '../../core/version_compare.dart';
 
 
 import '../../opencode/opencode_cli.dart';
@@ -46,26 +47,11 @@ class _OpencodeUpgradeDialogState extends State<OpencodeUpgradeDialog> {
     return match?.group(1);
   }
 
-  int _compareVersions(String a, String b) {
-    int part(String value, int index) {
-      final parts = value.split('.');
-      if (index >= parts.length) return 0;
-      final digits = RegExp(r'^\d+').firstMatch(parts[index])?.group(0);
-      return int.tryParse(digits ?? '') ?? 0;
-    }
-
-    for (var i = 0; i < 3; i++) {
-      final diff = part(a, i) - part(b, i);
-      if (diff != 0) return diff;
-    }
-    return 0;
-  }
-
   bool get _upToDate {
     final current = _current;
     final latest = _latest;
     if (current == null || latest == null) return false;
-    return _compareVersions(current, latest) >= 0;
+    return compareVersions(current, latest) >= 0;
   }
 
   Future<void> _check() async {

@@ -186,7 +186,9 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
       at: dir,
       withIntermediateDirectories: true
     )
-    let fd = open(dir.appendingPathComponent("app.lock").path, O_CREAT | O_RDWR, 0o644)
+    // CLOEXEC keeps spawned children (e.g. a TinyDesk-owned dsh web
+    // process) from inheriting the lock fd and blocking the next launch.
+    let fd = open(dir.appendingPathComponent("app.lock").path, O_CREAT | O_RDWR | O_CLOEXEC, 0o644)
     guard fd >= 0 else { return true }
     if flock(fd, LOCK_EX | LOCK_NB) != 0 {
       Darwin.close(fd)

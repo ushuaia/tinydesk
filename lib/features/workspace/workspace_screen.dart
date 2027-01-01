@@ -23,6 +23,7 @@ import '../../agent/agent_backend.dart';
 import '../../agent/agent_backend_runtime.dart';
 import '../../agent/agent_cookie_tracker.dart';
 import '../../agent/dsh_cli.dart';
+import '../../opencode/opencode_auth_store.dart';
 import '../../opencode/opencode_cli.dart';
 import '../../opencode/opencode_errors.dart';
 import '../../platform/web_data.dart';
@@ -31,6 +32,7 @@ import '../connect/connect_page.dart';
 import '../documents/document_opener.dart';
 import '../documents/favorites_page.dart';
 import '../hosts/host_list_screen.dart';
+import 'dsh_upgrade_dialog.dart';
 import 'opencode_upgrade_dialog.dart';
 import 'session_cycle.dart';
 import 'workspace_scripts.dart';
@@ -167,10 +169,20 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       ),
     );
     if (!mounted || result == null) return;
-    if (result.upgradeOpencode) {
+    if (result.action == _AgentMenuAction.upgradeOpencode) {
       await showDialog<void>(
         context: context,
         builder: (_) => OpencodeUpgradeDialog(session: tunnel),
+      );
+      return;
+    }
+    if (result.action == _AgentMenuAction.upgradeDsh) {
+      await showDialog<void>(
+        context: context,
+        builder: (_) => DshUpgradeDialog(
+          session: tunnel,
+          onRestart: () => session.connection.refreshActiveAgent(),
+        ),
       );
       return;
     }
@@ -437,6 +449,12 @@ class _AgentPage {
   String? target;
   String? failure;
   bool entered = false;
+  String? loginUrl;
+
+  /// Generation counter for opencode login/auth flows; bumping it cancels
+  /// any polling loop still waiting on an older page load.
+  int opencodeFlow = 0;
+  int opencodeBusyFlow = -1;
 
   String pageState = 'unknown';
   int webRetries = 0;
@@ -457,6 +475,9 @@ class _HostWorkspaceViewState extends State<_HostWorkspaceView> {
   bool _languageListenerAdded = false;
   bool _autoBlurKeyboard = true;
   final Map<AgentBackendId, _AgentPage> _pages = {};
+  int _authProbeSeq = 0;
+  final Map<int, Completer<({bool ok, String? token})>> _authProbeWaiters =
+      {};
 
   HostSession get _session => widget.session;
   Host get _host => _session.host;
@@ -540,6 +561,8 @@ class _HostWorkspaceViewState extends State<_HostWorkspaceView> {
       for (final page in _pages.values) {
         page.entered = false;
         page.dshExchanging = false;
+        page.opencodeFlow++;
+        page.loginUrl = null;
       }
     }
     if (mounted) setState(() {});
@@ -582,23 +605,23 @@ class _HostWorkspaceViewState extends State<_HostWorkspaceView> {
   }
 
   void _scheduleSaveUrl(_AgentPage page, String? url) {
-    if (url == null) return;
+    if (url == null || page.auth != _WorkspaceAuth.verified) return;
     if (page.backend == AgentBackendId.dsh && page.dshExchanging) return;
     final uri = Uri.tryParse(url);
     if (uri == null) return;
     // One-time login links (opencode pairing link / dsh token URL) must never
     // be persisted: replaying them later would fail.
-    if (uri.path.startsWith('/auth/connect')) return;
-    if (uri.queryParameters.containsKey('token')) return;
+    if (isOpencodeLoginUrl(uri)) return;
     final localPort = _localPortFor(page.backend);
     if (uri.host != '127.0.0.1' || uri.port != localPort) return;
     page.saveUrlDebounce?.cancel();
     page.saveUrlDebounce = Timer(const Duration(milliseconds: 600), () {
+      if (page.auth != _WorkspaceAuth.verified) return;
       final check = Uri.tryParse(url);
       if (check == null ||
           check.host != '127.0.0.1' ||
           check.port != localPort ||
-          check.queryParameters.containsKey('token')) {
+          isOpencodeLoginUrl(check)) {
         return;
       }
       page.savedUrl = url;
@@ -619,9 +642,7 @@ class _HostWorkspaceViewState extends State<_HostWorkspaceView> {
       ..addJavaScriptChannel(
         'TinyDeskPage',
         onMessageReceived: (message) {
-          if (page.backend == AgentBackendId.opencode) {
-            _onPageHealth(page, message.message);
-          }
+          _onChannelMessage(page, message.message);
         },
       )
       ..setNavigationDelegate(
@@ -632,12 +653,9 @@ class _HostWorkspaceViewState extends State<_HostWorkspaceView> {
               _rememberVisitedSession(page, change.url);
             }
             _scheduleSaveUrl(page, change.url);
-            if (page.auth == _WorkspaceAuth.pairing) {
-              if (page.backend == AgentBackendId.opencode) {
-                unawaited(_completePairing(page, change.url));
-              } else {
-                unawaited(_maybeCompleteDshExchange(page));
-              }
+            if (page.backend == AgentBackendId.dsh &&
+                page.auth == _WorkspaceAuth.pairing) {
+              unawaited(_maybeCompleteDshExchange(page));
             }
           },
           onWebResourceError: (error) {
@@ -645,8 +663,11 @@ class _HostWorkspaceViewState extends State<_HostWorkspaceView> {
               'OC web error (${page.backend.name}): ${error.errorCode} '
               '${error.description} ${error.url}',
             );
-            // -999 is a cancelled navigation (we redirected it ourselves).
-            if (error.isForMainFrame == true && error.errorCode != -999) {
+            // -999 (cancelled) and 102 (frame load interrupted by a redirect)
+            // are navigation artifacts, not page failures.
+            if (error.isForMainFrame == true &&
+                error.errorCode != -999 &&
+                error.errorCode != 102) {
               unawaited(_webFailed(page, 'page load failed'));
             }
           },
@@ -663,6 +684,9 @@ class _HostWorkspaceViewState extends State<_HostWorkspaceView> {
                 controller.runJavaScript(workspaceKeyboardBridgeScript);
               }
               controller.runJavaScript(workspacePageHealthScript);
+              if (page.auth == _WorkspaceAuth.checking) {
+                unawaited(_ensureOpencodeAuthenticated(page));
+              }
             } else {
               if (page.auth == _WorkspaceAuth.pairing) {
                 unawaited(_maybeCompleteDshExchange(page));
@@ -698,46 +722,175 @@ class _HostWorkspaceViewState extends State<_HostWorkspaceView> {
 
   Future<void> _enterOpencode(_AgentPage page) async {
     final origin = _originFor(AgentBackendId.opencode);
+    page.opencodeFlow++;
+    page.loginUrl = null;
 
     // A server upgrade ships a new front-end bundle under a new asset hash.
-    // Detect a changed build and drop the cached web front end (cookies and
-    // localStorage are kept) so the view never runs a stale bundle against
+    // Detect a changed build and drop the cached web front end while keeping
+    // cookies and localStorage, so the view never runs a stale bundle against
     // the new API.
     await _syncFrontendBuild(origin);
 
     final target = await _restoreTarget(page);
     page.target = target;
+    if (!mounted) return;
+    // Trust the WebView's persisted credentials: opencode 2.6 stores a
+    // session cookie, 2.7+ keeps a token in localStorage. If the page is not
+    // authenticated, the auth probe after load starts a fresh pairing flow.
+    await page.webView!.loadRequest(Uri.parse(target));
+  }
 
-    final cookie = await const WebData().sessionCookie(_host.localPort);
-    if (cookie != null && await _cookieStillValid(origin, cookie)) {
-      // A saved session page may have been deleted on the server: fall back
-      // to the UI root instead of showing an error page.
-      page.target = await _resolveTarget(page, origin, target);
-      page.auth = _WorkspaceAuth.verified;
-      if (!mounted) return;
-      setState(() {});
-      await page.webView!.loadRequest(Uri.parse(page.target!));
-      return;
+  void _onChannelMessage(_AgentPage page, String raw) {
+    if (raw.isEmpty) return;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map && decoded['state'] == 'authprobe') {
+        final rawId = decoded['id'];
+        final id = rawId is num ? rawId.toInt() : int.tryParse('$rawId');
+        final waiter = id == null ? null : _authProbeWaiters[id];
+        if (waiter != null && !waiter.isCompleted) {
+          final ok = decoded['ok'] == true;
+          final rawToken = decoded['token'];
+          waiter.complete((
+            ok: ok,
+            token: rawToken is String && rawToken.isNotEmpty ? rawToken : null,
+          ));
+        }
+        return;
+      }
+    } catch (_) {}
+    if (page.backend == AgentBackendId.opencode) {
+      _onPageHealth(page, raw);
     }
+  }
 
-    // Not authenticated: get a one-time link and let opencode's own web UI
-    // perform the login. The app never parses the auth response.
+  /// Runs the opencode auth probe inside the page: first with the WebView
+  /// cookie, then with token values discovered in localStorage/sessionStorage
+  /// (opencode 2.7+). This keeps TinyDesk version-agnostic instead of
+  /// hard-coding pairing redirects or cookie names.
+  Future<({bool ok, String? token})> _probeOpencodeAuth(_AgentPage page) async {
+    final webView = page.webView;
+    if (webView == null) return (ok: false, token: null);
+    final id = ++_authProbeSeq;
+    final completer = Completer<({bool ok, String? token})>();
+    _authProbeWaiters[id] = completer;
+    try {
+      await webView.runJavaScript(opencodeAuthProbeScript(id));
+    } catch (_) {
+      _authProbeWaiters.remove(id);
+      return (ok: false, token: null);
+    }
+    try {
+      return await completer.future.timeout(
+        const Duration(seconds: 4),
+        onTimeout: () => (ok: false, token: null),
+      );
+    } finally {
+      _authProbeWaiters.remove(id);
+    }
+  }
+
+  Future<void> _ensureOpencodeAuthenticated(_AgentPage page) async {
+    if (!mounted || page.backend != AgentBackendId.opencode) return;
+    if (page.auth != _WorkspaceAuth.checking) return;
+    final flow = page.opencodeFlow;
+    if (page.opencodeBusyFlow == flow) return;
+    page.opencodeBusyFlow = flow;
+    try {
+      final result = await _probeOpencodeAuth(page);
+      if (!mounted || flow != page.opencodeFlow) return;
+      if (result.ok) {
+        _markOpencodeVerified(page, token: result.token);
+        return;
+      }
+      await _runOpencodePairing(page, flow);
+    } finally {
+      if (page.opencodeBusyFlow == flow) page.opencodeBusyFlow = -1;
+    }
+  }
+
+  /// Requests one fresh pairing link and lets the current opencode web build
+  /// perform its own login flow (2.6 sets a cookie after redirecting; 2.7
+  /// redirects to `/#pair=` and stores a token in localStorage). We only wait
+  /// until the page proves it is authenticated, then restore the target URL.
+  Future<void> _runOpencodePairing(_AgentPage page, int flow) async {
+    final origin = _originFor(AgentBackendId.opencode);
+    _logEvent(page, 'opencode auth required; requesting pair link');
     final pair = await requestPairLink(_session.connection.session, origin);
+    if (!mounted || flow != page.opencodeFlow) return;
     if (pair.error != null) {
       _logEvent(page, 'pair link failed: ${pair.error}');
       _fail(page, pair.error!);
       return;
     }
-    final pairUri = pair.link == null ? null : Uri.tryParse(pair.link!);
+    final link = pair.link;
+    final pairUri = link == null ? null : Uri.tryParse(link);
     if (pairUri == null) {
       _logEvent(page, 'pair link missing');
       _fail(page, AppL10n.t.connectionNotReady);
       return;
     }
     page.auth = _WorkspaceAuth.pairing;
-    if (!mounted) return;
-    setState(() {});
+    page.loginUrl = link;
+    if (mounted) setState(() {});
     await page.webView!.loadRequest(pairUri);
+
+    final deadline = DateTime.now().add(const Duration(seconds: 20));
+    while (mounted && flow == page.opencodeFlow) {
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      if (!mounted || flow != page.opencodeFlow) return;
+      final result = await _probeOpencodeAuth(page);
+      if (!mounted || flow != page.opencodeFlow) return;
+      if (result.ok) {
+        _logEvent(page, 'opencode pairing succeeded');
+        final target = page.target;
+        _markOpencodeVerified(page, token: result.token);
+        final webView = page.webView;
+        if (webView != null &&
+            target != null &&
+            !_samePageUrl(page.currentUrl, target)) {
+          await webView.loadRequest(Uri.parse(target));
+        }
+        return;
+      }
+      if (DateTime.now().isAfter(deadline)) break;
+    }
+    if (!mounted || flow != page.opencodeFlow) return;
+    _logEvent(page, 'opencode pairing timed out');
+    _fail(page, AppL10n.t.pageLoadFailed);
+  }
+
+  void _markOpencodeVerified(_AgentPage page, {String? token}) {
+    OpencodeAuthStore.setToken(_host.id, token);
+    page.failure = null;
+    page.loginUrl = null;
+    page.pageState = 'rendered';
+    page.webRetries = 0;
+    if (page.auth == _WorkspaceAuth.verified) {
+      if (mounted) setState(() {});
+      return;
+    }
+    page.auth = _WorkspaceAuth.verified;
+    if (mounted) setState(() {});
+  }
+
+  /// Mid-session 401 (expired cookie/token): keep the current route as the
+  /// target, fetch a fresh pairing link and let opencode re-authenticate.
+  Future<void> _reauthOpencode(_AgentPage page) async {
+    if (!mounted || page.backend != AgentBackendId.opencode) return;
+    final current = page.currentUrl;
+    if (isRestorableUrl(current, _host.localPort)) {
+      page.target = current;
+    }
+    final flow = ++page.opencodeFlow;
+    page.opencodeBusyFlow = flow;
+    page.auth = _WorkspaceAuth.pairing;
+    if (mounted) setState(() {});
+    try {
+      await _runOpencodePairing(page, flow);
+    } finally {
+      if (page.opencodeBusyFlow == flow) page.opencodeBusyFlow = -1;
+    }
   }
 
   Future<void> _enterDsh(_AgentPage page) async {
@@ -923,65 +1076,6 @@ class _HostWorkspaceViewState extends State<_HostWorkspaceView> {
     await _exchangeDshToken(page, endpoint, returnUrl: returnUrl);
   }
 
-  /// Called when the WebView leaves the one-time pairing page: the login
-  /// finished. The link is consumed at this point and must never be reused.
-  Future<void> _completePairing(_AgentPage page, String? url) async {
-    final uri = Uri.tryParse(url ?? '');
-    if (uri == null || uri.path.startsWith('/auth/connect')) return;
-    page.auth = _WorkspaceAuth.verified;
-    if (!mounted) return;
-    setState(() {});
-    final origin = _originFor(AgentBackendId.opencode);
-    final target = page.target == null
-        ? null
-        : await _resolveTarget(page, origin, page.target!);
-    page.target = target;
-    page.webRetries = 0;
-    page.pageState = 'rendered';
-    if (target != null && url != target) {
-      await page.webView?.loadRequest(Uri.parse(target));
-    }
-  }
-
-  /// The saved page may be gone (session deleted on the server). Probe it
-  /// first and fall back to the UI root on 404.
-  Future<String> _resolveTarget(
-    _AgentPage page,
-    String origin,
-    String target,
-  ) async {
-    if (target == origin || target == '$origin/') return '$origin/';
-    final exists = await _targetExists(target);
-    if (exists) return target;
-    page.savedUrl = '$origin/';
-    unawaited(_stateStore.saveUrl(_host.id, '$origin/'));
-    return '$origin/';
-  }
-
-  Future<bool> _targetExists(String url) async {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
-    try {
-      final request = await client.getUrl(Uri.parse(url));
-      final cookie = await const WebData().sessionCookie(_host.localPort);
-      if (cookie != null) {
-        request.headers.set(
-          HttpHeaders.cookieHeader,
-          '${cookie.key}=${cookie.value}',
-        );
-      }
-      final response = await request.close().timeout(
-        const Duration(seconds: 10),
-      );
-      await response.drain<void>();
-      return response.statusCode != 404;
-    } catch (_) {
-      // Network hiccups are not 404s; keep the saved page.
-      return true;
-    } finally {
-      client.close(force: true);
-    }
-  }
-
   /// A web-page failure (bad load, or an already-used pairing link) is
   /// handled with one action: run the entry flow again once. The entry flow
   /// re-checks the front-end build, the session cookie and pairs if needed.
@@ -995,20 +1089,28 @@ class _HostWorkspaceViewState extends State<_HostWorkspaceView> {
       }
     } catch (_) {}
     if (state == 'ok') {
-      page.pageState = 'rendered';
-      page.webRetries = 0;
+      if (page.auth == _WorkspaceAuth.verified) {
+        page.pageState = 'rendered';
+        page.webRetries = 0;
+      }
       return;
     }
     if (state == 'unauthorized') {
       page.pageState = 'unauthorized';
       _logEvent(page, 'health:unauthorized (session expired)');
-      unawaited(_webFailed(page, 'session expired'));
+      if (page.backend == AgentBackendId.opencode) {
+        if (page.auth == _WorkspaceAuth.verified &&
+            page.opencodeBusyFlow != page.opencodeFlow) {
+          unawaited(_reauthOpencode(page));
+        }
+      } else {
+        unawaited(_webFailed(page, 'session expired'));
+      }
       return;
     }
     if (state != 'pairerror') return;
     page.pageState = 'pairerror';
     _logEvent(page, 'health:pairerror');
-    unawaited(_webFailed(page, 'pair link rejected'));
   }
 
   /// Exactly one automatic re-run of the entry flow. A single-use pairing
@@ -1095,7 +1197,16 @@ class _HostWorkspaceViewState extends State<_HostWorkspaceView> {
     if (backend == AgentBackendId.opencode) {
       build = await _fetchFrontendBuild(origin);
       stored = await _stateStore.loadFrontendBuild(_host.id);
-      version = await _fetchServerVersion(origin);
+      if (tunnel != null) {
+        try {
+          final cli = await resolveOpencodeCli(tunnel.runCommand);
+          if (cli != null) {
+            version = parseOpencodeVersion(
+              await tunnel.runCommand(cli.command('--version')),
+            );
+          }
+        } catch (_) {}
+      }
     } else if (tunnel != null) {
       try {
         final cli = await resolveDshCli(tunnel.runCommand);
@@ -1144,33 +1255,6 @@ class _HostWorkspaceViewState extends State<_HostWorkspaceView> {
     );
   }
 
-  Future<String?> _fetchServerVersion(String origin) async {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 4);
-    try {
-      final request = await client.getUrl(Uri.parse('$origin/api/info'));
-      final cookie = await const WebData().sessionCookie(_host.localPort);
-      if (cookie != null) {
-        request.headers.set(
-          HttpHeaders.cookieHeader,
-          '${cookie.key}=${cookie.value}',
-        );
-      }
-      final response = await request.close().timeout(
-        const Duration(seconds: 6),
-      );
-      final body = await response.transform(utf8.decoder).join();
-      if (response.statusCode != 200) return null;
-      final data = jsonDecode(body);
-      if (data is Map && data['version'] is String) {
-        return data['version'] as String;
-      }
-    } catch (_) {
-    } finally {
-      client.close(force: true);
-    }
-    return null;
-  }
-
   /// Reads the current front-end build hash from [origin]'s HTML and, when it
   /// differs from the last build this host ran, clears the cached web data.
   /// This keeps the embedded front end in step with the opencode server after
@@ -1204,34 +1288,16 @@ class _HostWorkspaceViewState extends State<_HostWorkspaceView> {
     }
   }
 
-  Future<bool> _cookieStillValid(
-    String origin,
-    MapEntry<String, String> cookie,
-  ) async {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
-    try {
-      final request = await client.getUrl(Uri.parse('$origin/api/session'));
-      request.headers.set(
-        HttpHeaders.cookieHeader,
-        '${cookie.key}=${cookie.value}',
-      );
-      final response = await request.close().timeout(
-        const Duration(seconds: 10),
-      );
-      await response.drain<void>();
-      return response.statusCode == 200;
-    } catch (_) {
-      return false;
-    } finally {
-      client.close(force: true);
-    }
-  }
-
   @override
   void dispose() {
     for (final page in _pages.values) {
+      page.opencodeFlow++;
       page.saveUrlDebounce?.cancel();
     }
+    for (final waiter in _authProbeWaiters.values) {
+      if (!waiter.isCompleted) waiter.complete((ok: false, token: null));
+    }
+    _authProbeWaiters.clear();
     _session.connection.removeListener(_onStateChanged);
     if (_languageListenerAdded) {
       _languageListenerAdded = false;
@@ -1465,12 +1531,20 @@ Future<({String? link, String? error})> requestPairLink(
   }
 }
 
+enum _AgentMenuAction { preference, upgradeOpencode, upgradeDsh }
+
 class _AgentMenuResult {
-  const _AgentMenuResult.preference(this.preference) : upgradeOpencode = false;
-  const _AgentMenuResult.upgrade() : preference = null, upgradeOpencode = true;
+  const _AgentMenuResult.preference(this.preference)
+    : action = _AgentMenuAction.preference;
+  const _AgentMenuResult.upgradeOpencode()
+    : preference = null,
+      action = _AgentMenuAction.upgradeOpencode;
+  const _AgentMenuResult.upgradeDsh()
+    : preference = null,
+      action = _AgentMenuAction.upgradeDsh;
 
   final AgentPreference? preference;
-  final bool upgradeOpencode;
+  final _AgentMenuAction action;
 }
 
 /// Bottom sheet listing the agent backends for a host, their detected
@@ -1626,8 +1700,21 @@ class _AgentMenuSheetState extends State<_AgentMenuSheet> {
               ListTile(
                 leading: const Icon(Icons.system_update_alt),
                 title: Text(AppL10n.t.agentOpencodeUpgrade),
-                onTap: () =>
-                    Navigator.pop(context, const _AgentMenuResult.upgrade()),
+                onTap: () => Navigator.pop(
+                  context,
+                  const _AgentMenuResult.upgradeOpencode(),
+                ),
+              ),
+            ],
+            if (widget.activeBackend == AgentBackendId.dsh) ...[
+              const Divider(height: 1),
+              ListTile(
+                leading: const Icon(Icons.system_update_alt),
+                title: Text(AppL10n.t.agentDshUpgrade),
+                onTap: () => Navigator.pop(
+                  context,
+                  const _AgentMenuResult.upgradeDsh(),
+                ),
               ),
             ],
           ],

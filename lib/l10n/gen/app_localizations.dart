@@ -2695,6 +2695,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Agent backend'**
   String get diagBackend;
+
+  /// No description provided for @agentDshUpgrade.
+  ///
+  /// In en, this message translates to:
+  /// **'Upgrade DeepSeek Harness…'**
+  String get agentDshUpgrade;
+
+  /// No description provided for @dshParseVersionFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not parse the DeepSeek Harness version output'**
+  String get dshParseVersionFailed;
+
+  /// No description provided for @dshVersionReadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed to read the DeepSeek Harness version: {error}'**
+  String dshVersionReadFailed(String error);
+
+  /// No description provided for @dshUpgradeDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Upgrade finished. Restarting DeepSeek Harness was attempted.'**
+  String get dshUpgradeDone;
 }
 
 class _AppLocalizationsDelegate

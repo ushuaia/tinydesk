@@ -308,6 +308,26 @@ class DshRuntime {
     );
   }
 
+  /// Stops the dsh web process previously started by TinyDesk (only when the
+  /// recorded PID still belongs to dsh) and clears its state file.
+  static Future<void> stopOwned(
+    TunnelSession session, {
+    CommandRunner? runCommand,
+  }) async {
+    final cmd = runCommand ?? session.runCommand;
+    final stateRaw = await cmd('cat "$stateFile" 2>/dev/null || true');
+    final state = DshInstanceState.tryParse(stateRaw);
+    if (state != null) {
+      final argsRaw = await cmd(
+        'ps -p ${state.pid} -o args= 2>/dev/null || true',
+      );
+      if (argsRaw.toLowerCase().contains('dsh')) {
+        await cmd('kill ${state.pid} 2>/dev/null || true');
+      }
+    }
+    await cmd('rm -f "$stateFile" "$_pidFile" 2>/dev/null || true');
+  }
+
   static String _oneLine(String text) =>
       text.replaceAll(RegExp(r'\s+'), ' ').trim();
 

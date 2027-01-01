@@ -225,3 +225,119 @@ String workspaceLanguageScript(String code) =>
       } catch (e) {}
     })();
 """;
+
+/// Version-tolerant opencode authentication probe.
+///
+/// Legacy opencode (2.6) authenticates page requests with a session cookie;
+/// newer versions (2.7+) keep a bearer token in localStorage/sessionStorage
+/// and use it as an `Authorization: Basic opencode:<token>` header. The probe
+/// first tries the cookie, then tries token-like values found in page storage
+/// (without depending on exact storage key names), and reports the result via
+/// the [TinyDeskPage] channel.
+String opencodeAuthProbeScript(int id) => r'''
+(function () {
+  var probeId = __ID__;
+  function post(ok, token) {
+    try {
+      TinyDeskPage.postMessage(JSON.stringify({
+        state: 'authprobe',
+        id: probeId,
+        ok: !!ok,
+        token: typeof token === 'string' && token ? token : null
+      }));
+    } catch (e) {
+      try {
+        TinyDeskPage.postMessage(JSON.stringify({
+          state: 'authprobe', id: probeId, ok: false
+        }));
+      } catch (e2) {}
+    }
+  }
+  function stop(body) {
+    try { if (body && body.cancel) body.cancel(); } catch (e) {}
+  }
+  async function checkAuth(headers) {
+    try {
+      var res = await fetch('/api/session?limit=1', {
+        method: 'GET',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: headers || {}
+      });
+      var ok = !!(res && res.ok);
+      if (res) stop(res.body);
+      return ok;
+    } catch (e) {
+      return false;
+    }
+  }
+  function collectTokens() {
+    var found = [];
+    function add(token) {
+      if (typeof token !== 'string') return;
+      var value = token.trim();
+      if (value.length < 8 || value.length > 512) return;
+      if (found.indexOf(value) === -1) found.push(value);
+    }
+    function walk(value, depth, loose) {
+      if (depth > 5 || value == null) return;
+      if (typeof value === 'string') {
+        var trimmed = value.trim();
+        if (!trimmed) return;
+        if (/^\d+\.[A-Za-z0-9_-]{8,}$/.test(trimmed)) {
+          add(trimmed);
+          return;
+        }
+        if (trimmed.charAt(0) === '{' || trimmed.charAt(0) === '[') {
+          try {
+            walk(JSON.parse(trimmed), depth + 1, loose);
+            return;
+          } catch (e) {}
+        }
+        if (loose && /^[A-Za-z0-9._~+\/=-]+$/.test(trimmed)) add(trimmed);
+        return;
+      }
+      if (typeof value === 'object') {
+        for (var key in value) {
+          if (Object.prototype.hasOwnProperty.call(value, key)) {
+            walk(value[key], depth + 1, loose);
+          }
+        }
+      }
+    }
+    function scanStorage(store) {
+      try {
+        for (var i = 0; i < store.length; i++) {
+          var key = store.key(i);
+          var value = store.getItem(key);
+          if (value == null) continue;
+          var lower = String(key || '').toLowerCase();
+          var loose = lower.indexOf('rune') !== -1 ||
+              lower.indexOf('signin') !== -1 ||
+              lower.indexOf('token') !== -1;
+          walk(value, 0, loose);
+        }
+      } catch (e) {}
+    }
+    try { scanStorage(window.localStorage); } catch (e) {}
+    try { scanStorage(window.sessionStorage); } catch (e) {}
+    return found;
+  }
+  async function run() {
+    if (await checkAuth(null)) { post(true, null); return; }
+    var tokens = collectTokens();
+    var seen = {};
+    var tried = 0;
+    for (var i = 0; i < tokens.length && tried < 8; i++) {
+      var token = tokens[i];
+      if (seen[token]) continue;
+      seen[token] = true;
+      tried++;
+      var headers = { Authorization: 'Basic ' + btoa('opencode:' + token) };
+      if (await checkAuth(headers)) { post(true, token); return; }
+    }
+    post(false, null);
+  }
+  run().catch(function () { post(false, null); });
+})();
+'''.replaceAll('__ID__', '$id');

@@ -189,6 +189,42 @@ void main() {
     expect(commands.any((c) => c.contains('nohup')), isTrue);
   });
 
+  test('stopOwned kills only a verified dsh PID and clears state', () async {
+    final commands = <String>[];
+    await DshRuntime.stopOwned(
+      FakeTunnelSession(),
+      runCommand: (command) async {
+        commands.add(command);
+        if (command.contains('dsh-web.json')) {
+          return '{"pid":99,"port":3080,"url":"http://127.0.0.1:3080/?token=x","localPort":50377}';
+        }
+        if (command.startsWith('ps -p 99')) {
+          return 'node /usr/local/bin/dsh --profile web\n';
+        }
+        return '';
+      },
+    );
+    expect(commands.any((c) => c.contains('kill 99')), isTrue);
+    expect(commands.any((c) => c.contains('rm -f')), isTrue);
+  });
+
+  test('stopOwned does not kill a recycled non-dsh PID', () async {
+    final commands = <String>[];
+    await DshRuntime.stopOwned(
+      FakeTunnelSession(),
+      runCommand: (command) async {
+        commands.add(command);
+        if (command.contains('dsh-web.json')) {
+          return '{"pid":99,"port":3080,"url":"http://127.0.0.1:3080/?token=x","localPort":50377}';
+        }
+        if (command.startsWith('ps -p 99')) return 'nginx: worker process\n';
+        return '';
+      },
+    );
+    expect(commands.any((c) => c.contains('kill 99')), isFalse);
+    expect(commands.any((c) => c.contains('rm -f')), isTrue);
+  });
+
   test('ensure reports when dsh is not installed', () async {
     await expectLater(
       DshRuntime.ensure(

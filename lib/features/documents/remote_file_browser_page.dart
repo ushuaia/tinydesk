@@ -17,6 +17,7 @@ import '../../data/remote_file.dart';
 import '../../platform/file_saver.dart';
 import '../../platform/rail_input_blocker.dart';
 import '../../agent/agent_backend.dart';
+import '../../opencode/opencode_auth_store.dart';
 import '../../opencode/opencode_client.dart';
 import '../../ssh/tunnel_session.dart';
 import 'document_handle.dart';
@@ -735,6 +736,7 @@ class _RemoteFileBrowserPageState extends State<RemoteFileBrowserPage> {
             origin,
             cookieName: cookie?.key,
             cookieValue: cookie?.value,
+            authToken: OpencodeAuthStore.tokenFor(active.host.id),
           );
           for (final project in projects) {
             if (project.directory.isNotEmpty && project.directory != '/') {

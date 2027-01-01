@@ -862,5 +862,14 @@
   "agentNotInstalled": "Not installed",
   "agentOpencodeUpgrade": "Upgrade OpenCode…",
   "agentFormLabel": "Agent backend",
-  "diagBackend": "Agent backend"
+  "diagBackend": "Agent backend",
+  "agentDshUpgrade": "Upgrade DeepSeek Harness…",
+  "dshParseVersionFailed": "Could not parse the DeepSeek Harness version output",
+  "dshVersionReadFailed": "Failed to read the DeepSeek Harness version: {error}",
+  "@dshVersionReadFailed": {
+    "placeholders": {
+      "error": {"type": "String"}
+    }
+  },
+  "dshUpgradeDone": "Upgrade finished. Restarting DeepSeek Harness was attempted."
 }
